@@ -443,8 +443,8 @@ never orphans another app that's still attached to it):
 - **LGTM + exporters** — `grafana`, `prometheus`, `loki`, `tempo`,
   `alloy`, `cadvisor`, `node-exporter`, `postgres-exporter`, `nginx-exporter`.
   Only Grafana is fronted by NGINX (`grafana.infra.famillelallier.net`).
-  Grafana is its own stack on the Mac mini (see "Grafana on the Mac mini"
-  below); the rest is the `monitoring` stack on the homelab's `infra-net`
+  Grafana is its own stack (`grafana`, on the laptop like the rest; "Grafana
+  on the Mac mini" below is the history of its move); the rest is the `monitoring` stack on the homelab's `infra-net`
   with no host `ports:` (NGINX relays their read APIs to Grafana). Config lives
   under `monitoring/`. Grafana stores its own state in the provisioned
   Postgres database/role `grafana`. Alloy mounts the Docker socket to
@@ -598,7 +598,7 @@ one Primary zone each in Technitium, not records in the famillelallier.net Forwa
 so moving the stack is one record, never s3-admin, the filer or the master; its config files are
 inlined as compose `configs:`; on this host nginx carries the aliases `s3`,
 `rabbitmq` and `ntfy` on infra-net and relays them, so apps keep their
-URLs; the provisioning scripts run with `DOCKER_HOST` on the mini's daemon), `monitoring` (`docker-compose.monitoring.yml`: the LGTM
+URLs; the provisioning scripts run with `DOCKER_HOST` on the laptop's daemon), `monitoring` (`docker-compose.monitoring.yml`: the LGTM
 stack, cadvisor, node-exporter), `keycloak` (`docker-compose.keycloak.yml`:
 Keycloak alone, on the laptop: nginx proxies keycloak.famillelallier.net to
 `keycloak:8080` on infra-net, Prometheus scrapes :9000), `auth`
@@ -800,7 +800,7 @@ deploy read `infra/ea`, never `infra/homelab-inventory`.
 Operating it (after a merge: the image is built from GitHub main):
 
 ```bash
-make app-images      # builds infra-homelab-inventory:1 on the daemon (tag not rebuilt if present)
+make app-images      # builds infra-homelab-inventory:1 (CI's make up already did at the merge; a tag present is not rebuilt)
 make inventory-env   # renders .portainer-inventory.env from infra/homelab-inventory, on the daemon's checkout
 make inventory-up    # (re)creates homelab-inventory only; Portainer is not restarted
 ```
@@ -1229,7 +1229,7 @@ and fastapi versions of the pinned `prefecthq/prefect` image.
 #### `backup`
 
 At 01:30 America/Toronto it dumps postgres (`pg_dumpall` as `postgres`,
-gzipped; Postgres is on the Mac mini, so it runs in a one-shot container of
+gzipped; it runs in a one-shot container of
 `BACKUP_PG_IMAGE` on infra-net that connects to `postgres:5432`, the nginx
 relay, and writes the file into the volume itself), OpenBao (raft snapshot, below) and
 ntfy (tar of its volume) into the external volume `infra-backups`

@@ -15,6 +15,7 @@ which only ever GETs five paths (scripts/test_homelab_inventory.py guards the so
 inspects one container, whose answer carries its Env. Stdlib only.
 """
 import hmac
+import http.client
 import json
 import logging
 import ssl
@@ -88,7 +89,7 @@ class Portainer:
                 body = resp.read(MAX_BODY + 1)
         except urllib.error.HTTPError as exc:
             raise PortainerError(f"{path}: HTTP {exc.code}") from None
-        except (urllib.error.URLError, OSError) as exc:
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
             raise PortainerError(f"{path}: {type(exc).__name__}") from None
         if len(body) > MAX_BODY:
             raise PortainerError(f"{path}: answer over {MAX_BODY} bytes")
@@ -110,12 +111,11 @@ def collect(portainer, now=None):
         if e.get("Type") not in inventory.DOCKER_TYPES:
             continue
         eid = int(e["Id"])  # an int, so it cannot change the path it is put in
-        base = f"/api/endpoints/{eid}/docker"
         try:
             docker[eid] = {
-                "containers": portainer.get(base + "/containers/json?all=1"),
-                "networks": portainer.get(base + "/networks"),
-                "volumes": portainer.get(base + "/volumes"),
+                "containers": portainer.get(f"/api/endpoints/{eid}/docker/containers/json?all=1"),
+                "networks": portainer.get(f"/api/endpoints/{eid}/docker/networks"),
+                "volumes": portainer.get(f"/api/endpoints/{eid}/docker/volumes"),
             }
         except PortainerError as exc:
             log.warning("environment %s unreachable: %s", eid, exc)
@@ -184,6 +184,9 @@ def handler(token, cache):
             except PortainerError as exc:
                 log.error("portainer unreachable: %s", exc)
                 return self._send(502, {"error": "portainer_unreachable"})
+            except Exception as exc:  # noqa: BLE001 -- a JSON 502, never a dropped connection or a traceback
+                log.error("inventory failed: %s", type(exc).__name__)
+                return self._send(502, {"error": "internal_error"})
 
         def _not_allowed(self):
             self._send(405, {"error": "method_not_allowed"}, [("Allow", "GET")])
@@ -193,9 +196,10 @@ def handler(token, cache):
         def log_message(self, fmt, *args):
             # The request line without its query string; headers (the token) are never logged,
             # nor the healthcheck's poll.
-            if self._path() == "/health":
+            path = getattr(self, "path", "-").split("?", 1)[0]
+            if path == "/health":
                 return
-            log.info("%s %s %s", self.command, self._path(), args[1] if len(args) > 1 else "-")
+            log.info("%s %s %s", getattr(self, "command", "-"), path, args[1] if len(args) > 1 else "-")
 
     return Handler
 

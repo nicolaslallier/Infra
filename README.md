@@ -555,20 +555,22 @@ holds a Portainer key, and what bounds it). Once, in this order:
    printf '{"PORTAINER_API_KEY":"%s","HOMELAB_INVENTORY_TOKEN":"%s"}' "$PORTAINER_KEY" "$(openssl rand -hex 32)" \
      | scripts/vault-cli.sh kv put -mount=infra homelab-inventory -
    unset PORTAINER_KEY
-   # EA's worker presents the same token: copy it to infra/ea (which EA's step A1 creates).
+   # EA's worker presents the same token: copy it to infra/ea. `kv patch` needs infra/ea to
+   # exist already (EA's step A1 creates it); `kv put` there would replace every key it holds.
    scripts/vault-cli.sh kv get -field=HOMELAB_INVENTORY_TOKEN -mount=infra homelab-inventory \
      | jq -Rc '{PIPELINES_INVENTORY_TOKEN: .}' | scripts/vault-cli.sh kv patch -mount=infra ea -
-   # EA's deploy policy: compare with the live one, then write it.
-   scripts/vault-cli.sh policy read ea-deploy
-   scripts/vault-cli.sh policy write ea-deploy - < openbao/policies/ea-deploy.hcl
    ```
 
-3. **Merge** the PR that adds `inventory/` (CI redeploys `infra` for the
-   vhost; it answers 502 until the container exists), then on the deploy
-   checkout, at `origin/main`:
+3. **Merge** the PR that adds `inventory/`. CI's `make up` redeploys `infra`
+   (the vhost answers 502 until the container exists) and builds
+   `infra-homelab-inventory:1` (its `app-images` step). Then, on the deploy
+   checkout at `origin/main`:
 
    ```bash
-   make app-images      # builds infra-homelab-inventory:1 from GitHub main
+   # EA's deploy policy, now that the file is on main: compare with the live one, then write it.
+   scripts/vault-cli.sh policy read ea-deploy
+   scripts/vault-cli.sh policy write ea-deploy - < openbao/policies/ea-deploy.hcl
+   make app-images      # no-op if CI already built infra-homelab-inventory:1
    make inventory-env   # .portainer-inventory.env, on the daemon's checkout
    make inventory-up    # starts homelab-inventory; Portainer is not restarted
    ```

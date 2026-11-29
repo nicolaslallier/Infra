@@ -178,6 +178,15 @@ def test_a_container_without_compose_labels_is_project_dash():
     assert lonely["networks"] == ["bridge"]
 
 
+def test_a_project_label_without_a_service_label_takes_the_container_name():
+    half = container("ea-worker-1", "ea", "x")
+    del half["Labels"]["com.docker.compose.service"]
+    data = {7: {"containers": [container("ea-api-1", "ea", "api"), half], "networks": [], "volumes": {}}}
+    services = inventory.build(ENDPOINTS[:1], [], data, NOW)["environments"][0]["services"]
+    names = sorted((s["compose_project"], s["compose_service"]) for s in services)
+    assert names == [("ea", "api"), ("ea", "ea-worker-1")], names
+
+
 def test_an_unreachable_environment_has_empty_lists():
     broken = built()["environments"][1]
     assert broken == {"id": 9, "name": "Broken", "status": "unreachable",
@@ -210,14 +219,17 @@ def test_urls_lose_their_credentials():
 class StubPortainer(ThreadingHTTPServer):
     """Answers the five reads; endpoint 9's Docker answers 502. Records every request."""
 
-    def __init__(self, delay=0.0):
-        self.requests, self.delay = [], delay
+    def __init__(self, delay=0.0, garbled=()):
+        self.requests, self.delay, self.garbled = [], delay, set(garbled)
         stub = self
 
         class H(BaseHTTPRequestHandler):
             def _any(h):  # noqa: N805
                 stub.requests.append((h.command, h.path, h.headers.get("X-API-Key")))
                 time.sleep(stub.delay)
+                if h.path in stub.garbled:  # not HTTP: urllib raises http.client.BadStatusLine
+                    h.wfile.write(b"garbage\r\n\r\n")
+                    return
                 routes = {
                     "/api/endpoints": ENDPOINTS, "/api/stacks": STACKS,
                     "/api/endpoints/7/docker/containers/json?all=1": CONTAINERS,
@@ -304,6 +316,27 @@ def test_405_for_any_other_method_and_404_elsewhere():
     httpd.shutdown(), stub.shutdown()
 
 
+def test_an_environment_answering_garbage_is_unreachable_not_fatal():
+    stub = StubPortainer(garbled={"/api/endpoints/7/docker/networks"})
+    url, httpd = facade(stub.url)
+    code, body, _ = call(url + "/v1/inventory")
+    assert code == 200, (code, body)
+    assert [e["status"] for e in json.loads(body)["environments"]] == ["unreachable", "unreachable"]
+    httpd.shutdown(), stub.shutdown()
+
+
+def test_502_json_on_any_unexpected_failure():
+    def boom():
+        raise RuntimeError("secret detail " + KEY)
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.handler(TOKEN, server.Cache(boom, ttl=60)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    code, body, headers = call(f"http://127.0.0.1:{httpd.server_address[1]}/v1/inventory")
+    assert code == 502 and json.loads(body) == {"error": "internal_error"}, (code, body)
+    assert headers["Content-Type"].startswith("application/json") and KEY not in body
+    httpd.shutdown()
+
+
 def test_502_when_portainer_does_not_answer():
     stub = StubPortainer()
     dead = stub.url
@@ -383,10 +416,40 @@ def test_source_portainer_is_only_ever_read():
                     assert "data" not in kw and len(node.args) == 1, path
                 if name == "urlopen":
                     assert len(node.args) == 1 and not {k.arg for k in node.keywords} & {"data"}, path
-                assert name not in ("HTTPConnection", "HTTPSConnection", "socket", "create_connection"), (path, name)
+                assert name not in ("HTTPConnection", "HTTPSConnection", "socket", "create_connection",
+                                    "build_opener", "install_opener", "Popen", "run", "system"), (path, name)
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                mods = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""]
+                assert not any(m.split(".")[0] in ("subprocess", "socket", "requests") for m in mods), (path, mods)
+                if isinstance(node, ast.ImportFrom):
+                    names = {a.name for a in node.names}
+                    assert not names & {"build_opener", "install_opener", "HTTPConnection", "HTTPSConnection"}, path
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 assert node.value.upper() not in ("POST", "PUT", "DELETE", "PATCH"), (path, node.value)
     assert requests == 1, requests  # one door to Portainer
+
+
+def _rendered_strings(tree):
+    """Every string literal, an f-string rendered with {} for its fields; its inner parts not listed apart."""
+    inner = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.JoinedStr):
+            inner.update(id(v) for v in node.values)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.JoinedStr):
+            yield "".join(v.value if isinstance(v, ast.Constant) else "{}" for v in node.values)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in inner:
+            yield node.value
+
+
+def test_source_names_exactly_the_five_portainer_paths():
+    paths = {s for _, tree in sources() for s in _rendered_strings(tree) if s.startswith("/api")}
+    assert paths == {
+        "/api/endpoints", "/api/stacks",
+        "/api/endpoints/{}/docker/containers/json?all=1",
+        "/api/endpoints/{}/docker/networks",
+        "/api/endpoints/{}/docker/volumes",
+    }, paths
 
 
 def test_source_never_inspects_one_container():
@@ -433,7 +496,14 @@ def test_compose_service_holds_the_key_in_a_read_only_file_only():
     assert svc["image"] == "infra-homelab-inventory:1" and svc["pull_policy"] == "never"
     images = open(os.path.join(ROOT, "scripts", "portainer-images.sh")).read()
     assert 'build "infra-homelab-inventory:1" "https://github.com/nicolaslallier/Infra.git#main:inventory"' in images
-    assert ".portainer-inventory.env" in open(os.path.join(ROOT, ".gitignore")).read().split()
+    ignored = open(os.path.join(ROOT, ".gitignore")).read().split()
+    assert ".portainer-inventory.env" in ignored and ".portainer-inventory.env.new" in ignored
+
+
+def test_inventory_env_pins_its_helper_and_cleans_up():
+    sh = open(os.path.join(ROOT, "scripts", "inventory-env.sh")).read()
+    assert re.search(r'HELPER_IMAGE="alpine:3\.22@sha256:[0-9a-f]{64}"', sh)
+    assert re.search(r"""trap "rm -f '/repo/\$1\.new'" EXIT""", sh)
 
 
 def test_vhost_exposes_one_read_and_nothing_else():

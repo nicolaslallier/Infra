@@ -17,7 +17,7 @@ cd "$(dirname "$0")/.."
 MOUNT="infra"
 SECRET="homelab-inventory"
 FILE=".portainer-inventory.env"
-HELPER_IMAGE="alpine:3.22"
+HELPER_IMAGE="alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f"
 
 die() { echo "inventory-env.sh: $*" >&2; exit 1; }
 
@@ -59,6 +59,8 @@ jq -r '"# Rendered by make inventory-env from OpenBao infra/homelab-inventory. D
       set -e
       [ -f /repo/docker-compose.portainer.yml ] || { echo "no docker-compose.portainer.yml in the mounted dir: not the checkout" >&2; exit 1; }
       [ ! -d "/repo/$1" ] || { echo "/repo/$1 is a directory (a bind mount created it): remove it first" >&2; exit 1; }
+      # A failed write must not leave the key behind (an untracked .new also trips sync_host_checkout).
+      trap "rm -f '/repo/$1.new'" EXIT
       umask 077
       cat > "/repo/$1.new"
       chmod 0444 "/repo/$1.new"

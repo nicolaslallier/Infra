@@ -72,7 +72,7 @@ def _services(containers):
     for c in sorted(containers, key=_container_name):
         labels = c.get("Labels") or {}
         project = labels.get(PROJECT_LABEL)
-        key = (project, labels.get(SERVICE_LABEL)) if project else ("-", _container_name(c))
+        key = (project, labels.get(SERVICE_LABEL) or _container_name(c)) if project else ("-", _container_name(c))
         groups.setdefault(key, []).append(c)
     out = []
     for (project, service), members in sorted(groups.items()):
