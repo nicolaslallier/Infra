@@ -9,6 +9,17 @@ from dataclasses import dataclass
 import yaml
 
 LOCAL_PREFIXES = ("ollama/", "ollama_chat/")  # the inverted rule again: only Ollama counts as local
+# ...and the exo cluster on the Macs, which speaks OpenAI's dialect. `openai/` alone would also be
+# api.openai.com, so it counts as local only with an api_base written literally in config.yaml and
+# equal to one of these (never os.environ/..., which this check cannot see).
+LOCAL_OPENAI_BASES = ("http://192.168.2.35:52415/v1",)
+
+
+def _is_local(params: dict) -> bool:
+    model = str(params.get("model", ""))
+    if model.startswith(LOCAL_PREFIXES):
+        return True
+    return model.startswith("openai/") and params.get("api_base") in LOCAL_OPENAI_BASES
 
 
 @dataclass(frozen=True)
@@ -51,14 +62,17 @@ def validate(policy: dict, teams: dict, config: dict) -> list[str]:
             if g not in groups:
                 errs.append(f"{where}: unknown group '{g}'")
 
-    by_name: dict[str, list[str]] = {}
+    by_name: dict[str, list[dict]] = {}
     for m in config.get("model_list", []):
-        by_name.setdefault(m["model_name"], []).append(str(m.get("litellm_params", {}).get("model", "")))
+        by_name.setdefault(m["model_name"], []).append(m.get("litellm_params") or {})
     for name in policy.get("local_models") or []:
         if name not in by_name:
             errs.append(f"local model '{name}' is not in config.yaml model_list")
-        elif any(not model.startswith(LOCAL_PREFIXES) for model in by_name[name]):
-            errs.append(f"local model '{name}' is not served by Ollama (ollama/ or ollama_chat/); it must not be in local_models")
+        elif not all(_is_local(p) for p in by_name[name]):
+            errs.append(
+                f"local model '{name}' is not served by Ollama (ollama/, ollama_chat/) or exo (openai/ at "
+                f"{', '.join(LOCAL_OPENAI_BASES)}); it must not be in local_models"
+            )
     return errs
 
 

@@ -5,13 +5,15 @@
 # The rule is inverted: EVERY model is masked except the aliases below, so a
 # model added in the admin UI under a free name is masked, not leaked. Local
 # models keep seeing the real data, which never leaves the Macs. Only an alias served
-# by Ollama (ollama/ or ollama_chat/ in config.yaml) may be listed; `make test` checks.
+# by Ollama (ollama/ or ollama_chat/ in config.yaml), or by exo (openai/ at the exo address
+# pinned in pii_policy.py), may be listed; `make test` checks.
 local_models:
   - qwen3.8:27b-mlx
   - gemma4:26b-a4b-it-qat
   - qwen3.6:35b-a3b
   - qwen3-embedding:0.6b
   - nemotron-3-nano:4b
+  - mlx-community/Qwen3.6-35B-A3B-4bit
 
 groups:
   # Identifiers found by format or checksum (Loi 25). The regexes are
