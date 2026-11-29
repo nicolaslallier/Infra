@@ -112,7 +112,10 @@ model_list:
 
   - model_name: cloud-gemini
     litellm_params:
-      model: gemini/gemini-2.5-flash
+      # gemini-2.5-flash was retired for new users (Google answers 404 and names
+      # this one). Prefix caching is implicit on Google's side: no cache_control
+      # injection here (LiteLLM would create a paid cachedContents object).
+      model: gemini/gemini-3.8-flash
       api_key: os.environ/GEMINI_API_KEY
 
   - model_name: cloud-openai
