@@ -109,6 +109,12 @@ if out="$(uv run -q --no-project --with pyyaml --with-requirements mcp/obsidian/
 else
 	fail "scripts/test_mcp_obsidian.py" "$out"
 fi
+echo "== homelab inventory (stub Portainer; secrets filtered, GET only, compose and vhost guards)"
+if out="$(uv run -q --no-project --with pyyaml python scripts/test_homelab_inventory.py 2>&1)"; then
+	pass "scripts/test_homelab_inventory.py"
+else
+	fail "scripts/test_homelab_inventory.py" "$out"
+fi
 echo "== A2A agent-test (against a fake LiteLLM, with the image's own pinned requirements)"
 if out="$(uv run -q --no-project --with-requirements agents/agent-test/requirements.txt python scripts/test_agent_test.py 2>&1)"; then
 	pass "scripts/test_agent_test.py"

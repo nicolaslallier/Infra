@@ -538,6 +538,48 @@ one and the other stops working.
 admin bootstrap" below); changing `ea-realm.json` later means repeating the
 edit in the live realm through the console.
 
+### Homelab inventory (for EA)
+
+`https://inventaire.infra.famillelallier.net/v1/inventory` is a read-only,
+sanitised JSON of what Portainer runs, for EA's `decouvrir-homelab` flow,
+behind a bearer token (CLAUDE.md "The homelab inventory": why a container
+holds a Portainer key, and what bounds it). Once, in this order:
+
+1. **Portainer**: Settings → Users → add `inventaire` (administrator: CE has
+   no read-only role). Log in as `inventaire`, My account → Access tokens →
+   add `homelab-inventory`; copy the token. Never reuse `.portainer.env`'s key.
+2. **OpenBao** (values from stdin, never on a command line):
+
+   ```bash
+   read -rs PORTAINER_KEY   # paste the inventaire token
+   printf '{"PORTAINER_API_KEY":"%s","HOMELAB_INVENTORY_TOKEN":"%s"}' "$PORTAINER_KEY" "$(openssl rand -hex 32)" \
+     | scripts/vault-cli.sh kv put -mount=infra homelab-inventory -
+   unset PORTAINER_KEY
+   # EA's worker presents the same token: copy it to infra/ea. `kv patch` needs infra/ea to
+   # exist already (EA's step A1 creates it); `kv put` there would replace every key it holds.
+   scripts/vault-cli.sh kv get -field=HOMELAB_INVENTORY_TOKEN -mount=infra homelab-inventory \
+     | jq -Rc '{PIPELINES_INVENTORY_TOKEN: .}' | scripts/vault-cli.sh kv patch -mount=infra ea -
+   ```
+
+3. **Merge** the PR that adds `inventory/`. CI's `make up` redeploys `infra`
+   (the vhost answers 502 until the container exists) and builds
+   `infra-homelab-inventory:1` (its `app-images` step). Then, on the deploy
+   checkout at `origin/main`:
+
+   ```bash
+   # EA's deploy policy, now that the file is on main: compare with the live one, then write it.
+   scripts/vault-cli.sh policy read ea-deploy
+   scripts/vault-cli.sh policy write ea-deploy - < openbao/policies/ea-deploy.hcl
+   make app-images      # no-op if CI already built infra-homelab-inventory:1
+   make inventory-env   # .portainer-inventory.env, on the daemon's checkout
+   make inventory-up    # starts homelab-inventory; Portainer is not restarted
+   ```
+
+4. **Check**: `curl -s --cacert certs/infra-ca.crt -H "Authorization: Bearer $TOKEN"
+   https://inventaire.infra.famillelallier.net/v1/inventory | jq '.environments[] | {name,status,n:(.services|length)}'`,
+   and `grep -c PASSWORD` on the same answer prints 0. Without the token: 401;
+   a `POST`: 405; any other path: 404.
+
 ### Keycloak admin bootstrap
 
 `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD` in `.env` only take effect on
@@ -977,6 +1019,7 @@ Run `make` / `make help` for the full list. Notable targets:
 | `make psql` | Open a psql shell as the superuser |
 | `make portainer-up` / `make portainer-down` | Start / stop Portainer (its own compose project, `docker-compose.portainer.yml`) |
 | `make portainer-restart` / `make portainer-logs` | Restart Portainer / tail its logs |
+| `make inventory-env` / `make inventory-up` | Render the homelab inventory's key file from OpenBao `infra/homelab-inventory` / (re)create `homelab-inventory` alone (CLAUDE.md "The homelab inventory") |
 | `make runners-up` / `-pull` / `-restart` / `-down` | Redeploy / re-pull and redeploy / redeploy / stop the `runners` Portainer stack (seven self-hosted runners, `docker-compose.runners.yml`). All recreate every runner and refuse while a job runs (`FORCE=1` overrides) |
 | `make runners-logs` | Tail the seven runners' logs (on the Docker host) |
 | `make runners-status` | Per repo: running here, and registered at GitHub with its label? |

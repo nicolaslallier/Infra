@@ -14,7 +14,7 @@ over a shared Docker network rather than being folded into this one.
 
 ## Commands
 
-Run `make help` for the target list. Notable: `make up`/`down` deploy via Portainer, `make init` bootstraps `.env`/certs/`infra-net`/OpenBao's seal key, `make vault-*` drive the secrets vault, `make runners-*` the seven CI runners, `make dev-*` the dev-session plumbing (see "Dev sessions"), `make clean CONFIRM=1` deletes the stack + volumes.
+Run `make help` for the target list. Notable: `make up`/`down` deploy via Portainer, `make init` bootstraps `.env`/certs/`infra-net`/OpenBao's seal key, `make vault-*` drive the secrets vault, `make runners-*` the seven CI runners, `make inventory-*` the read-only homelab inventory (see "The homelab inventory"), `make dev-*` the dev-session plumbing (see "Dev sessions"), `make clean CONFIRM=1` deletes the stack + volumes.
 
 The `vault-*` targets deliberately do **not** run `check-env`: `make vault-env`
 is how a `.env` that `check-env` rejects gets repaired, so requiring it first
@@ -66,17 +66,16 @@ never orphans another app that's still attached to it):
 
 - **`postgres`** (own stack, `docker-compose.postgres.yml`, with `pgadmin` and
   `postgres-exporter`) — `pgvector/pgvector:0.8.6-pg18-bookworm` (Postgres 18 + pgvector;
-  Debian bookworm — no alpine tag for pg18). Runs on the **Mac mini**
-  (Portainer environment 7) and publishes 5432, pgAdmin (5050) and the
-  exporter (9187) on 192.168.2.67, LAN only; on the homelab, NGINX carries
-  the alias `postgres` on infra-net and relays 5432 there (see "Postgres on
-  the Mac mini" below).
+  Debian bookworm — no alpine tag for pg18). Runs on the **laptop**
+  (192.168.2.10, the deploy host, environment `-`) like every shared service
+  (see "Single-host layout"); apps on infra-net use `postgres:5432` and LAN
+  clients (the Mac mini's stacks) reach it through NGINX on `LAN_IP:5432`.
   Per-app provisioning also runs `CREATE EXTENSION IF NOT EXISTS vector`
   as the superuser in each app database, so app roles (e.g. Jarvis RAG
   migrations) can use the `vector` type without needing CREATE EXTENSION
   privilege themselves. Logs connections/disconnections (`command:` flags).
-- **`pgadmin`** — `dpage/pgadmin4:9`. On the Mac mini with postgres,
-  reached through the homelab NGINX vhost (`192.168.2.67:5050`).
+- **`pgadmin`** — `dpage/pgadmin4:9`. On the laptop with postgres, reached
+  through the NGINX vhost.
 - **`keycloak`** — `quay.io/keycloak/keycloak`. Publishes no host port;
   uses the shared `postgres` cluster (database/role `keycloak`, via the
   same generic per-app provisioning as any other app — see "Per-app
@@ -444,8 +443,8 @@ never orphans another app that's still attached to it):
 - **LGTM + exporters** — `grafana`, `prometheus`, `loki`, `tempo`,
   `alloy`, `cadvisor`, `node-exporter`, `postgres-exporter`, `nginx-exporter`.
   Only Grafana is fronted by NGINX (`grafana.infra.famillelallier.net`).
-  Grafana is its own stack on the Mac mini (see "Grafana on the Mac mini"
-  below); the rest is the `monitoring` stack on the homelab's `infra-net`
+  Grafana is its own stack (`grafana`, on the laptop like the rest; "Grafana
+  on the Mac mini" below is the history of its move); the rest is the `monitoring` stack on the homelab's `infra-net`
   with no host `ports:` (NGINX relays their read APIs to Grafana). Config lives
   under `monitoring/`. Grafana stores its own state in the provisioned
   Postgres database/role `grafana`. Alloy mounts the Docker socket to
@@ -562,8 +561,13 @@ URL points at a service name (`postgres:5432`, `keycloak:8080`,
 (5432) and rabbitmq (5672) no longer publish, nginx owns those; ntfy's 9090
 metrics port no longer publishes (nginx owns `${LAN_IP}:9090`). Keycloak trusts
 `X-Forwarded-*` from `172.16.0.0/12` (nginx now arrives from the Docker
-network). **The sections below still describe the mini in places: the layout
-above wins.** Not done by this change, owner steps: copy `infra_pgdata`,
+network). **This is what runs (checked in production on 2026-11-29): NGINX,
+PostgreSQL, Keycloak, SeaweedFS, OpenBao and Portainer are on the laptop,
+192.168.2.10. The Mac mini is 192.168.2.68 (environment 7) and runs app stacks
+(EA, DarkAngel) and the `colima-mini` exporters, none of the shared services;
+no shared service answers on 192.168.2.67, the address older notes give.** Sections titled "... on the Mac mini" below
+are the history of a move that was undone; where they disagree, this layout
+wins. Not done by this change, owner steps: copy `infra_pgdata`,
 `infra_pgadmin-data`, `infra_s3-data`, `infra_rabbitmq-data`, `infra_ntfy-data`,
 `infra_dns-*` and the grafana volumes from the mini to the laptop's Docker
 before `make up`; `DNS_IP` is now the laptop itself (192.168.2.10): point the router's DNS at it; the laptop's
@@ -586,24 +590,20 @@ stack: name, compose file, Portainer environment, owned paths): `dns`
 (`docker-compose.dns.yml`: Technitium, so a merge no longer cuts the LAN's
 DNS), `openbao` (`docker-compose.openbao.yml`: the vault every `make up`
 reads first), `postgres` (`docker-compose.postgres.yml`: postgres, pgadmin,
-postgres-exporter, on the Mac mini, environment 7: it publishes 5432, 5050 and
-9187 on its host, `data.famillelallier.net`; on this host nginx carries the
-alias `postgres` on infra-net and relays 5432, so apps keep `postgres:5432`;
-the provisioning scripts reach it from a one-shot container, `scripts/lib/pg.sh`), `data` (`docker-compose.data.yml`: s3, s3-admin,
-rabbitmq, ntfy, on the Mac mini, environment 7: it publishes S3 :8333, AMQP
-:5672, the RabbitMQ UI :15672, ntfy :8090 and the metrics ports on
-its host, which clients reach by the name `data.famillelallier.net` (and `s3.famillelallier.net`),
+postgres-exporter, on the laptop like every row but the remote ones (see
+"Single-host layout"); the provisioning scripts reach it from a one-shot container, `scripts/lib/pg.sh`), `data` (`docker-compose.data.yml`: s3, s3-admin,
+rabbitmq, ntfy, on the laptop; LAN clients reach S3 on `192.168.2.10:8333`, and
+by the name `data.famillelallier.net` (and `s3.famillelallier.net`),
 one Primary zone each in Technitium, not records in the famillelallier.net Forwarder zone, whose AAAA misses would come back NXDOMAIN and break musl clients (nginx and Prometheus get `dns: DNS_IP` for that),
 so moving the stack is one record, never s3-admin, the filer or the master; its config files are
 inlined as compose `configs:`; on this host nginx carries the aliases `s3`,
 `rabbitmq` and `ntfy` on infra-net and relays them, so apps keep their
-URLs; the provisioning scripts run with `DOCKER_HOST` on the mini's daemon), `monitoring` (`docker-compose.monitoring.yml`: the LGTM
+URLs; the provisioning scripts run with `DOCKER_HOST` on the laptop's daemon), `monitoring` (`docker-compose.monitoring.yml`: the LGTM
 stack, cadvisor, node-exporter), `keycloak` (`docker-compose.keycloak.yml`:
-Keycloak alone, on the Mac mini, environment 7: nginx relays
-keycloak.famillelallier.net to 192.168.2.67:8080, Prometheus scrapes :9000,
-and it reaches Postgres through nginx on `LAN_IP:5432`), `auth`
-(`docker-compose.auth.yml`: the oauth2-proxies, also on the Mac mini; nginx
-auth_requests them on 192.168.2.67:4180-4183), `mcp` (`docker-compose.mcp.yml`: the MCP servers behind LiteLLM, deployed
+Keycloak alone, on the laptop: nginx proxies keycloak.famillelallier.net to
+`keycloak:8080` on infra-net, Prometheus scrapes :9000), `auth`
+(`docker-compose.auth.yml`: the oauth2-proxies, also on the laptop; nginx
+auth_requests them on infra-net), `mcp` (`docker-compose.mcp.yml`: the MCP servers behind LiteLLM, deployed
 before `platform`), `platform` (`docker-compose.platform.yml`:
 litellm, the ollama-proxies, prefect) and `infra` (`docker-compose.yml`:
 nginx and nginx-exporter, deployed before auth so the
@@ -704,7 +704,10 @@ Things that look odd and are load-bearing:
   not `.env`.** `.env` is handed to containers via `env_file` (`postgres`),
   and the API key is a Docker-daemon-root token that must never reach one
   — `scripts/portainer-stack.sh` sources `.portainer.env` on its own and
-  dies if it's missing. `env_json`'s `PORTAINER_*` filter on `.env` stays
+  dies if it's missing. **One amended exception**: the `homelab-inventory`
+  container holds the key of a dedicated Portainer user, in a read-only file
+  and nowhere else (see "The homelab inventory" for why, and for what keeps
+  it bounded). No other container, and never this deploy key. `env_json`'s `PORTAINER_*` filter on `.env` stays
   in place as defence in depth.
 - **API calls go through a throwaway `curlimages/curl` container on
   `infra-net`** to `https://portainer:9443`, not through NGINX or a hostname:
@@ -726,6 +729,95 @@ Things that look odd and are load-bearing:
   before the split, so never clean up by label.
 - **Non-Mac environments** (CI, the cloud VM in `AGENTS.md`) have no
   Portainer stack: run `docker compose up -d` directly there.
+
+### The homelab inventory
+
+`homelab-inventory` (`inventory/`, stdlib Python) serves **one sanitised,
+read-only JSON** of what Portainer runs — environments, stacks, compose
+services, images, networks, volumes, published ports — at
+`https://inventaire.infra.famillelallier.net/v1/inventory`, behind a bearer
+token. Its reader is EA's `decouvrir-homelab` flow (EA pipelines worker, on
+the Mac mini, which reaches this vhost over the LAN with `extra_hosts` to
+192.168.2.10); the contract is EA's `plan-vague4.md` § 1.6, `version: 1`.
+
+**It amends the rule "the Portainer key reaches no container"** — decided on
+2026-11-29 (EA vague 4, open point 1, variant A). The reason: Portainer CE
+has no read-only role, and `GET /api/stacks` returns every stack's `Env`
+(all their secrets) while one container's inspect returns its `Env`. A
+"read-only Portainer key" handed to EA does not exist; the only read-only
+access is one built here, which is also the only place `Env` can be
+filtered out. The alternative (a script on the host, like
+`portainer-metrics.py`) kept the rule to the letter but depended on a Python
+process kept alive by hand on a Windows laptop. What bounds the exception:
+
+- **A dedicated Portainer user `inventaire`** and its own access token
+  (`homelab-inventory`), never the deploy key of `.portainer.env`: revocable
+  alone, named in Portainer's activity log. It is still an administrator (CE
+  offers nothing less), so **the code is the bound**.
+- **The code only GETs five paths** — `/api/endpoints`, `/api/stacks`,
+  `/api/endpoints/{id}/docker/containers/json?all=1`, `.../networks`,
+  `.../volumes` — through one `Request(..., method="GET")`, and **never**
+  `containers/{id}/json`. `scripts/test_homelab_inventory.py` guards the
+  source (AST: one request, `method="GET"`, no body, no other HTTP client,
+  no `containers/<id>/`), and a secret planted in every field of the fixtures
+  (stack `Env`, labels, mount paths, command, ids, a token in a git URL) must
+  appear nowhere in the output. The output is built field by field: a field
+  Portainer adds tomorrow is left out by construction. Labels read: only
+  `com.docker.compose.project`, `com.docker.compose.service`,
+  `org.opencontainers.image.source`.
+- **The key arrives in one file**, `.portainer-inventory.env` (gitignored),
+  bind-mounted read-only at `/run/secrets/homelab-inventory.env` — never
+  `environment:`, `env_file` or `.env`, so it is in no `docker inspect` Env
+  and in no stack env. `create_host_path: false`: a missing file fails the
+  service rather than Docker creating a directory in its place.
+- **The container is in the `portainer` compose project**
+  (`docker-compose.portainer.yml`), outside every Portainer stack and their
+  env: read-only root, `cap_drop: ALL`, `no-new-privileges`, user 10001, no
+  Docker socket, no published port, 128 MB. It reaches Portainer at
+  `https://portainer:9443` on infra-net, with TLS verification off (the same
+  trust `portainer-stack.sh`'s `curl -k` and `portainer-metrics.py` give
+  Portainer's self-signed certificate).
+- **Callers**: `GET /v1/inventory` with `Authorization: Bearer
+  <HOMELAB_INVENTORY_TOKEN>` (≥ 32 characters, compared with
+  `hmac.compare_digest`); 401 without it or with a wrong one, 405 for any
+  other method, 404 elsewhere, 502 when Portainer does not answer at all; an
+  environment whose Docker does not answer is `unreachable` with empty
+  lists. Answers (and failures) are cached 60 s, one refresh at a time.
+  `/health` exists for the healthcheck and is not routed by NGINX.
+- **The vhost** (`nginx/conf.d/inventaire.conf`) routes only
+  `location = /v1/inventory` (`limit_except GET`, a 405 for any other method,
+  `limit_req` 1 r/s burst 10), everything else 404, no oauth2-proxy (a machine
+  client with a bearer token). The upstream is resolved per request, so nginx
+  starts while the container is not there (502 until it is).
+
+Secrets: OpenBao `infra/homelab-inventory` holds `PORTAINER_API_KEY` (the
+`inventaire` user's token) and `HOMELAB_INVENTORY_TOKEN`, **never
+`infra/env`**, which is rendered into `.env` and sent as every stack's env.
+The same bearer token is copied to `infra/ea:PIPELINES_INVENTORY_TOKEN` for
+EA (rotate the two together); `openbao/policies/ea-deploy.hcl` lets EA's
+deploy read `infra/ea`, never `infra/homelab-inventory`.
+
+Operating it (after a merge: the image is built from GitHub main):
+
+```bash
+make app-images      # builds infra-homelab-inventory:1 (CI's make up already did at the merge; a tag present is not rebuilt)
+make inventory-env   # renders .portainer-inventory.env from infra/homelab-inventory, on the daemon's checkout
+make inventory-up    # (re)creates homelab-inventory only; Portainer is not restarted
+```
+
+`make inventory-env` writes the file through a throwaway `alpine`
+container on the target daemon (from the Mac: the laptop's checkout,
+`PORTAINER_INFRA_DIR`), from stdin, mode 0444; nothing is written on the
+Mac. Not 0400 for uid 10001: every CI deploy re-owns the laptop checkout to
+`CHECKOUT_OWNER` (`ci-deploy.sh`), which would make such a file unreadable to
+the service at its next restart; that single-user checkout already holds
+`.portainer.env` and `.openbao.env`. `make portainer-up` starts `portainer` only, so Portainer
+never depends on the inventory; `make portainer-down` stops both, and the
+inventory then needs `make inventory-up` again. Rotating the token or the key:
+change `infra/homelab-inventory` (and `infra/ea`), `make inventory-env`,
+`make inventory-up`. Changing `inventory/`: merge, bump the tag in
+`docker-compose.portainer.yml` and `scripts/portainer-images.sh` together,
+`make app-images && make inventory-up`.
 
 ### CI: deploying on a push to main
 
@@ -957,7 +1049,7 @@ DarkAngel now runs on the Mac mini (Portainer environment 7, 192.168.2.68)
 with its own nginx on :8088. `nginx/conf.d/darkangel.conf` only terminates TLS and proxies there.
 From this stack it uses Postgres (`${LAN_IP}:5432`, stream.d/postgres.conf)
 and Prometheus' query API (`${LAN_IP}:8480`, conf.d/darkangel-lan.conf,
-everything else 404); Keycloak and S3 run on the same Mac mini.
+everything else 404); Keycloak and S3 run on the laptop (192.168.2.10), with this stack.
 The vhost is versioned in DarkAngel's repo too, as
 `deploy/nginx/darkangel.conf`; keep the two in sync.
 
@@ -1137,7 +1229,7 @@ and fastapi versions of the pinned `prefecthq/prefect` image.
 #### `backup`
 
 At 01:30 America/Toronto it dumps postgres (`pg_dumpall` as `postgres`,
-gzipped; Postgres is on the Mac mini, so it runs in a one-shot container of
+gzipped; it runs in a one-shot container of
 `BACKUP_PG_IMAGE` on infra-net that connects to `postgres:5432`, the nginx
 relay, and writes the file into the volume itself), OpenBao (raft snapshot, below) and
 ntfy (tar of its volume) into the external volume `infra-backups`
@@ -1454,10 +1546,12 @@ mounts the named volume at `/var/lib/postgresql` accordingly. Mounting the
 pre-18 path here doesn't error — it just silently creates a database that
 doesn't persist across restarts, since data actually lands under `PGDATA`.
 
-### Grafana on the Mac mini
+### Grafana on the Mac mini (history)
 
-The `grafana` stack (`docker-compose.grafana.yml`) runs on the Mac mini,
-Portainer environment 7. It has no volume to move: all of Grafana's state is
+**Superseded by "Single-host layout": `grafana` now runs on the laptop
+(stacks.conf, environment `-`) and nginx proxies `grafana:3000`.** What
+follows describes the stack while it ran on the Mac mini, Portainer
+environment 7. It has no volume to move: all of Grafana's state is
 in the `grafana` database of the postgres stack, on the same host.
 
 - **Provisioning is fetched, not mounted.** A remote stack mounts nothing
@@ -1469,7 +1563,7 @@ in the `grafana` database of the postgres stack, on the same host.
   and `tempo` at the homelab's `LAN_IP`, where `nginx/conf.d/monitoring-lan.conf`
   relays only the query APIs on 9090, 3100 and 3200 (no admin, lifecycle,
   push or delete). On the mini, `postgres` and `ntfy` are on its infra-net.
-- **nginx** (`conf.d/grafana.conf`) proxies to `192.168.2.67:3000`.
+- **nginx** (`conf.d/grafana.conf`) proxied to the mini's :3000 (now `grafana:3000`).
 - **Grafana's own logs are not in Loki**: alloy only reads the homelab's
   Docker socket (same as Keycloak). Read them in Portainer.
 - **Health is not gated by the deploy** (remote environment): check the
@@ -1481,9 +1575,12 @@ in the `grafana` database of the postgres stack, on the same host.
   hand (`docker rm -f monitoring-grafana-1`) right after the deploy, so two
   Grafanas do not send every alert twice.
 
-### Postgres on the Mac mini
+### Postgres on the Mac mini (history)
 
-The `postgres` stack (postgres, pgadmin, postgres-exporter) runs on the Mac
+**Superseded by "Single-host layout": `postgres` now runs on the laptop
+(stacks.conf, environment `-`).** What follows is how it ran on the Mac mini
+and how it was moved; the steps still describe a move between two daemons.
+The `postgres` stack (postgres, pgadmin, postgres-exporter) ran on the Mac
 mini, Portainer environment 7, next to the `data` stack, on the volumes
 `infra_pgdata` / `infra_pgadmin-data` copied from the homelab.
 
@@ -1538,8 +1635,8 @@ code paths can't drift apart:
    same script against the running cluster with `--single`, passing
    `APP_NAME`/`APP_PASSWORD` explicitly, from a one-shot container of the
    postgres image on infra-net (`scripts/lib/pg.sh`; psql connects to
-   `postgres:5432` with `PGHOST`/`PGPASSWORD`), since the cluster is on the
-   Mac mini. This exists because
+   `postgres:5432` with `PGHOST`/`PGPASSWORD`), so it works whichever daemon
+   runs the cluster. This exists because
    `docker-entrypoint-initdb.d` scripts only run once, against an empty
    volume — there's no other built-in way to add a database to a live
    cluster without wiping it.
@@ -1677,7 +1774,10 @@ a scoped periodic token (policy `backup`: raft snapshot read plus
 `renew-self`, nothing else), renewed on each run. The AI repo's deploy (the portail) holds another
 (policy `portail-deploy`: read on `infra/portail` only, never `infra/env`,
 since the AI repo is public; README, Portail). The RAG repo's deploy holds a third
-(policy `rag-deploy`: read on `infra/rag` only, never `infra/env`; README, RAG).
+(policy `rag-deploy`: read on `infra/rag` only, never `infra/env`; README, RAG). The EA repo's
+deploy holds a fourth (policy `ea-deploy`, `openbao/policies/ea-deploy.hcl`: read on `infra/env` and
+`infra/ea`). `infra/homelab-inventory` is read by no token but the root one, by `make inventory-env`
+(see "The homelab inventory").
 No app container reads its secrets
 from the vault yet — they all still get them from `.env` via Compose. Prometheus does scrape it (job `openbao`, unauthenticated because
 the listener sets `unauthenticated_metrics_access`, the same posture as
