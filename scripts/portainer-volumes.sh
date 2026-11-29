@@ -2,7 +2,7 @@
 # Ensure the external volumes shared with app stacks exist, through
 # Portainer's API (see lib/portainer-api.sh). Compose does not create an
 # external volume; a missing one fails the deploy of the whole stack.
-# Usage: scripts/portainer-volumes.sh [volume...]   (default: darkangel-web infra-backups)
+# Usage: scripts/portainer-volumes.sh [volume...]   (default: infra-backups)
 set -euo pipefail
 # shellcheck source=lib/portainer-api.sh
 . "$(dirname "$0")/lib/portainer-api.sh"
@@ -28,7 +28,7 @@ smb_host="${smb_share#//}"; smb_host="${smb_host%%/*}"
 smb_opts="addr=$smb_host,username=$smb_user,password=$SMB_PASSWORD,vers=3.0,uid=0,gid=65534,file_mode=0640,dir_mode=0750"
 export SMB_PASSWORD smb_opts smb_share
 
-[ $# -gt 0 ] || set -- darkangel-web infra-backups
+[ $# -gt 0 ] || set -- infra-backups
 for v in "$@"; do
   printf '\n\033[1mVolume %s\033[0m\n' "$v"
   want_smb=0

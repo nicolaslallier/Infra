@@ -562,7 +562,7 @@ above wins.** Not done by this change, owner steps: copy `infra_pgdata`,
 `infra_dns-*` and the grafana volumes from the mini to the laptop's Docker
 before `make up`; `DNS_IP` is now the laptop itself (192.168.2.10): point the router's DNS at it; the laptop's
 Docker VM (~7.7 GiB) must hold postgres, SeaweedFS, RabbitMQ, Keycloak and
-Grafana on top of what it runs; DarkAngel/dev on the Mac Studio that reach
+Grafana on top of what it runs; DarkAngel (Mac mini) and dev (Mac Studio) that reach
 `data.famillelallier.net` or `192.168.2.68` must be repointed (the Technitium
 record to the laptop).
 
@@ -943,38 +943,9 @@ DarkAngel now runs on the Mac mini (Portainer environment 7, 192.168.2.68)
 with its own nginx on :8088. `nginx/conf.d/darkangel.conf` only terminates TLS and proxies there.
 From this stack it uses Postgres (`${LAN_IP}:5432`, stream.d/postgres.conf)
 and Prometheus' query API (`${LAN_IP}:8480`, conf.d/darkangel-lan.conf,
-everything else 404); Keycloak and S3 run on the same Mac mini. The
-`darkangel-web` volume and the section below are left over from when this
-NGINX served the SPA; they can go once the move is settled.
-
-### DarkAngel (before the move): NGINX served the SPA itself
-
-DarkAngel (github.com/nicolaslallier/DarkAngel) is the one app this NGINX
-serves files for rather than proxies to. Every other app ships its own web
-server and registers a `proxy_pass` upstream; DarkAngel deliberately ships
-none, so `nginx/conf.d/darkangel.conf` carries a `root` and a `try_files` for
-the SPA and proxies only `/api/`, to `darkangel-api:8000` on infra-net.
-
-The files arrive through a volume, not an image. DarkAngel's stack runs a
-one-shot `web-assets` container that copies its built SPA into `darkangel-web`
-and exits -- `Exited (0)` is that container's healthy state -- and `nginx`
-mounts the volume read-only at `/srv/darkangel`. The publisher renames a
-finished directory into `current/`, so this `root` never points at a
-half-written copy, and a DarkAngel redeploy needs no `make up` here: new files
-simply appear under the path nginx already serves.
-
-Three things to know before changing any of it:
-
-- `darkangel-web` is `external: true` on both sides, exactly as `infra-net`
-  is, so compose will not create it. A missing external volume fails the
-  deploy of *this whole stack*, not just that one vhost -- `make app-volumes`,
-  a prerequisite of `make up`, `make pull` and `make init`, is what guarantees
-  it exists (it also ensures `infra-backups`, the backup flow's volume).
-- `/api/` has no `rewrite`, unlike `ea.conf` and `jarvis.conf`: DarkAngel's
-  FastAPI router is mounted at `/api` itself, so the prefix is passed through.
-  Stripping it here would 404 every API call.
-- The vhost is versioned in DarkAngel's repo too, as
-  `deploy/nginx/darkangel.conf`. Changes here belong there as well.
+everything else 404); Keycloak and S3 run on the same Mac mini.
+The vhost is versioned in DarkAngel's repo too, as
+`deploy/nginx/darkangel.conf`; keep the two in sync.
 
 ### Jarvis / EA Keycloak gates
 
