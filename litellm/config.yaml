@@ -99,6 +99,16 @@ model_list:
     litellm_params:
       model: anthropic/claude-sonnet-5-5
       api_key: os.environ/ANTHROPIC_API_KEY
+      # Anthropic prompt caching: LiteLLM marks the system prompt with
+      # cache_control {"type": "ephemeral"} (5 min) on every request, so a
+      # repeated prefix is billed as a cache read (~10% of the input price)
+      # even when the client sets no cache_control. Injected inside
+      # acompletion, after the cloud_pii gate has masked the messages, and in
+      # the one shape the gate accepts anyway. Gemini and OpenAI cache
+      # prefixes on their own.
+      cache_control_injection_points:
+        - location: message
+          role: system
 
   - model_name: cloud-gemini
     litellm_params:
@@ -253,7 +263,10 @@ litellm_settings:
     host: litellm-redis
     port: 6379
     password: os.environ/LITELLM_REDIS_PASSWORD
-    ttl: 3600
+    # 24 h. A client that needs a fresh answer sends "cache": {"no-cache": true}
+    # (the gate keeps the client's cache fields, it only sets the namespace).
+    # Redis is allkeys-lru under maxmemory, so a full cache evicts, never errors.
+    ttl: 86400
   # "Enable Semantic Filtering" (admin UI, MCP settings): when a request
   # carries MCP tools, keep only the top_k whose name + description are
   # closest to the last user message. The index of the registry's tools is
