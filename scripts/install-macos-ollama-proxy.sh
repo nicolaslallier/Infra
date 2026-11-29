@@ -8,10 +8,11 @@
 #
 # Ollama.app reads OLLAMA_HOST from launchd's user environment, which
 # `launchctl setenv` changes but does not keep across a reboot. So the one
-# launchd agent this installs re-applies it at every login and, if Ollama
-# already came up on :11434 first, restarts the app, then execs the proxy.
-# Until Ollama has let go of the port the proxy's bind fails and KeepAlive
-# retries it.
+# launchd agent this installs runs ollama-metrics-start at every login: it
+# re-applies it and, if Ollama holds :11434 (it came up first, or "Expose
+# Ollama to the network" was switched back on, which an app update can do),
+# turns the toggle off, restarts the app, then execs the proxy. Until Ollama
+# has let go of the port the proxy's bind fails and KeepAlive retries it.
 #
 # Prometheus then scrapes <this Mac>:11434/metrics (job ollama, targets in
 # monitoring/prometheus/prometheus.yml).
@@ -26,14 +27,29 @@ cd "$(dirname "$0")/.."
 LABEL=net.famillelallier.ollama-metrics
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 BIN="$HOME/.local/bin/ollama-metrics"
+START="$HOME/.local/bin/ollama-metrics-start"
 LOG_DIR="$HOME/Library/Logs"
 OLLAMA_ADDR=127.0.0.1:11435
 # Same commit the stack's ollama-proxy image is built from.
 REF=$(sed -n 's/^OLLAMA_PROXY_REF := //p' Makefile)
 
-# The app runs as the login service com.ollama.ollama and cancels a polite
-# `quit app`; kickstart -k restarts it with launchd's current environment.
-restart_ollama() { launchctl kickstart -k "gui/$(id -u)/com.ollama.ollama"; }
+# Restarts the app with launchd's current environment. Not `launchctl
+# kickstart`: the app's launchd label changed (com.ollama.ollama, then, since
+# the Electron app, application.com.electron.ollama.<ids>, a different one at
+# every launch), and the old app cancelled a polite `quit app`. Killing the
+# app (process "Ollama") stops its server ("ollama"); one left behind is
+# killed too. `open` goes through LaunchServices, which hands the app
+# launchd's user environment.
+restart_ollama() {
+  /usr/bin/pkill -x Ollama || true
+  local i
+  for i in $(seq 1 30); do
+    /usr/sbin/lsof -nP -a -c '/^ollama$/' -iTCP:11434 -sTCP:LISTEN >/dev/null || break
+    sleep 1
+  done
+  /usr/bin/pkill -x ollama || true
+  /usr/bin/open -g -a Ollama
+}
 # The app's "Expose Ollama to the network" toggle starts the server with
 # OLLAMA_HOST=0.0.0.0 whatever launchd says; the proxy is what exposes it now.
 set_expose() {
@@ -43,7 +59,7 @@ set_expose() {
 
 if [ "${1:-}" = --uninstall ]; then
   launchctl bootout "gui/$(id -u)/$LABEL" >/dev/null 2>&1 || true
-  rm -f "$PLIST"
+  rm -f "$PLIST" "$START"
   launchctl unsetenv OLLAMA_HOST
   set_expose 1
   restart_ollama
@@ -60,7 +76,24 @@ set_expose 0
 (cd "$src" && go build -o "$BIN" .)
 rm -rf "$src"
 
+# The launchd agent's program: the two functions above, then the check.
 # lsof -c /^ollama$/ matches Ollama's server only, not ollama-metrics.
+{
+  echo '#!/bin/bash'
+  echo "# Written by Infra's scripts/install-macos-ollama-proxy.sh; re-run it to change."
+  declare -f set_expose restart_ollama
+  cat <<START
+launchctl setenv OLLAMA_HOST $OLLAMA_ADDR
+if /usr/sbin/lsof -nP -a -c '/^ollama\$/' -iTCP:11434 -sTCP:LISTEN >/dev/null; then
+  set_expose 0
+  restart_ollama
+  sleep 5
+fi
+exec "$BIN"
+START
+} > "$START"
+chmod 755 "$START"
+
 cat > "$PLIST" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -69,13 +102,7 @@ cat > "$PLIST" <<PLIST
   <key>Label</key><string>$LABEL</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/bin/sh</string>
-    <string>-c</string>
-    <string>launchctl setenv OLLAMA_HOST $OLLAMA_ADDR
-if /usr/sbin/lsof -nP -a -c '/^ollama\$/' -iTCP:11434 -sTCP:LISTEN >/dev/null; then
-  launchctl kickstart -k gui/\$(id -u)/com.ollama.ollama; sleep 5
-fi
-exec "$BIN"</string>
+    <string>$START</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>

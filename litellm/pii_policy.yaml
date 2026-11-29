@@ -11,6 +11,7 @@ local_models:
   - gemma4:26b-a4b-it-qat
   - qwen3.6:35b-a3b
   - qwen3-embedding:0.6b
+  - nemotron-3-nano:4b
 
 groups:
   # Identifiers found by format or checksum (Loi 25). The regexes are
