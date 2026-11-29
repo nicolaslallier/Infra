@@ -23,6 +23,8 @@
 #   INFRA_CHECKOUT  the host checkout Portainer bind-mounts from, as the
 #                   *daemon* sees it (same value as PORTAINER_INFRA_DIR).
 #   INFRA_HOST      the LAN address of the Docker host, for check-env.
+#   CHECKOUT_OWNER  uid:gid the host checkout is handed back to when the
+#                   deploy ends (empty: left as the deploy wrote it).
 set -euo pipefail
 
 # Pinned: unlike the runner image, nothing upstream forces this one forward,
@@ -39,6 +41,13 @@ esac
 
 : "${INFRA_CHECKOUT:?set INFRA_CHECKOUT to the host checkout as the daemon sees it}"
 : "${INFRA_HOST:?set INFRA_HOST to the LAN address of the Docker host}"
+CHECKOUT_OWNER="${CHECKOUT_OWNER-}"
+case "$CHECKOUT_OWNER" in
+  '') ;;
+  *[!0-9:]*|:*|*:|*:*:*) die "CHECKOUT_OWNER=$CHECKOUT_OWNER must be numeric uid:gid (e.g. 1000:1000)" ;;
+  *:*) ;;
+  *) die "CHECKOUT_OWNER=$CHECKOUT_OWNER must be numeric uid:gid (e.g. 1000:1000)" ;;
+esac
 
 # The compose project name is the working directory's basename, and the live
 # stack's volumes are prefixed infra_ -- and CLAUDE.md already requires the
@@ -75,6 +84,7 @@ exec docker run --rm \
   -w "$INFRA_CHECKOUT" \
   -e DOCKER_HOST=unix:///var/run/docker.sock \
   -e INFRA_HOST="$INFRA_HOST" \
+  -e CHECKOUT_OWNER="$CHECKOUT_OWNER" \
   -e SKIP_DOCKER_CHECK=1 \
   "$DEPLOY_IMAGE" sh -euc '
     # Install only what is missing, so a base image that already ships a
@@ -101,6 +111,29 @@ exec docker run --rm \
     # concerned; without this, git refuses to touch it at all.
     git config --global --add safe.directory "$PWD"
 
+    # Everything below runs as root, and on the laptop the checkout is
+    # C:\ through Docker Desktop (DrvFs). A file nobody ever chown-ed has
+    # no owner of its own there: WSL shows it as its default user (1000),
+    # this VM as root. But a file root *writes* -- git pull, and vault-env.sh
+    # cp-ing .env and .env.bak -- gets uid 0 stamped into it, and WSL then
+    # reads 0:0: .env (600) becomes unreadable to the owner, `make` in WSL
+    # dies on "Permission denied", and git there cannot rewrite the sources.
+    # So hand back whatever is not already the owner'"'"'s, on every exit,
+    # failed deploys included (a failed pull or render leaves files too).
+    # find, not chown -R: after the first pass only what this run wrote is
+    # touched. -h: a symlink is chown-ed itself, never followed out of the
+    # checkout. Best effort: it must not turn a good deploy red.
+    give_back() {
+      rc=$?
+      if [ -n "$CHECKOUT_OWNER" ]; then
+        uid=${CHECKOUT_OWNER%:*} gid=${CHECKOUT_OWNER#*:}
+        find . \( ! -user "$uid" -o ! -group "$gid" \) -exec chown -h "$CHECKOUT_OWNER" {} + \
+          || echo "ci-deploy.sh: could not hand the checkout back to $CHECKOUT_OWNER" >&2
+      fi
+      exit "$rc"
+    }
+    trap give_back EXIT
+
     branch="$(git rev-parse --abbrev-ref HEAD)"
     [ "$branch" = main ] || {
       echo "ci-deploy.sh: the host checkout is on '"'"'$branch'"'"', not main -- Portainer deploys main." >&2
@@ -118,5 +151,6 @@ exec docker run --rm \
     # A push redeploys only the stacks it touched (stacks.conf paths);
     # `pull` (the manual re-pull) still does them all.
     [ "$1" != up ] || export ONLY_IF_CHANGED=1
-    exec make "$1"
+    # Not exec: the EXIT trap above has to run after make.
+    make "$1"
   ' sh "$cmd"
