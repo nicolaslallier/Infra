@@ -42,8 +42,7 @@ REF=$(sed -n 's/^OLLAMA_PROXY_REF := //p' Makefile)
 # launchd's user environment.
 restart_ollama() {
   /usr/bin/pkill -x Ollama || true
-  local i
-  for i in $(seq 1 30); do
+  for _ in $(seq 1 30); do
     /usr/sbin/lsof -nP -a -c '/^ollama$/' -iTCP:11434 -sTCP:LISTEN >/dev/null || break
     sleep 1
   done
