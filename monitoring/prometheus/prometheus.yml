@@ -76,18 +76,23 @@ scrape_configs:
   # Ollama, as counted by one ollama-proxy per machine running it; Ollama
   # itself has no /metrics. `host` matches the machine's `instance` in the
   # macos/windows jobs, so the dashboard's one Host picker filters both.
+  # job ollama is out of `Target down` (rules.yml): the MacBook sleeps.
   - job_name: ollama
     static_configs:
-      # mac-infra runs ollama-metrics itself, in front of its own Ollama
-      # (scripts/install-macos-ollama-proxy.sh), so LAN clients that call
-      # 192.168.2.35:11434 directly are counted too. The ollama-proxy
-      # container still relays to it but is not scraped: that would count
-      # container traffic twice.
+      # The Macs run ollama-metrics themselves, in front of their own Ollama
+      # (scripts/install-macos-ollama-proxy.sh, run on each), so LAN clients
+      # that call <mac>:11434 directly are counted too. The ollama-proxy
+      # container still relays to mac-infra but is not scraped: that would
+      # count container traffic twice. A Mac where the script has not run (or
+      # whose app turned "Expose to network" back on) answers 404 here: down.
       - targets: ["192.168.2.35:11434"]
-        labels: {host: mac-infra}
-      # mac-02 (192.168.2.40, host: mac-02): not scraped, ollama-metrics is
-      # not installed there (:11434/metrics is 404). Add it back once
-      # scripts/install-macos-ollama-proxy.sh has run on the MacBook.
+        labels: {host: mac-infra}   # Mac Studio
+      - targets: ["192.168.2.40:11434"]
+        labels: {host: mac-02}      # MacBook
+      - targets: ["192.168.2.68:11434"]
+        labels: {host: mac-mini}
+      # The Windows laptop the stack runs on: a container proxy, so only
+      # traffic sent through ollama-proxy-laptop is counted.
       - targets: ["ollama-proxy-laptop:11434"]
         labels: {host: laptop-dopbpc0j}
 

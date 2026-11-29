@@ -146,7 +146,9 @@ never orphans another app that's still attached to it):
   `/ui`). OpenAI- and Anthropic-format API in front of Ollama on the
   MacBook (by LAN address) and, through `ollama-proxy`, on the Mac Studio. The MCP
   semantic tool filter ("Enable Semantic Filtering") embeds with
-  `qwen3-embedding:0.6b` on .10's Ollama (192.168.2.10) via `ollama-proxy-laptop`. A stale
+  `qwen3-embedding:0.6b` on the Mac Studio's Ollama (192.168.2.35, via `ollama-proxy`), the only
+  machine that serves embeddings; .10 (via `ollama-proxy-laptop`) serves the small local chat alias
+  `nemotron-3-nano:4b` (in `pii_policy.yaml`'s `local_models`). A stale
   `mcp_semantic_tool_filter` key in the DB (its `embedding_model` not in `model_list`) overrides
   the file and silently turns the filter off; in 1.108 the UI refuses to write it while the file
   owns the key (`reject_config_owned_writes`), so only a row from an older version can do this
@@ -252,8 +254,8 @@ never orphans another app that's still attached to it):
   database/role `litellm_rag` (tables `vector_stores`, `embeddings` with
   `vector(1024)` + HNSW, from `litellm/rag.sql`; `make provision-litellm-rag`
   runs provision-app then that file, idempotent, and must precede its first
-  deploy). Queries are embedded with `qwen3-embedding:0.6b` on .10's Ollama
-  (via `ollama-proxy-laptop`); content added through its
+  deploy). Queries are embedded with `qwen3-embedding:0.6b` on the Mac Studio's
+  Ollama (via `ollama-proxy`); content added through its
   `/v1/vector_stores/{id}/embeddings[/batch]` must use the same model.
   Secrets: `LITELLM_PGVECTOR_API_KEY`, `LITELLM_RAG_DB_PASSWORD`. infra-net
   only, no vhost.
@@ -399,10 +401,10 @@ never orphans another app that's still attached to it):
   `prefect-flows` — calls `http://ollama-proxy:11434` instead, and the proxy
   counts tokens, latency and loaded models per model (job `ollama`,
   dashboard `ollama.json`, `uid: ollama`). Traffic that goes to Ollama
-  directly is simply not counted. Ollama runs on three machines, and a
-  proxy watches exactly one: on mac-infra (`.35`) ollama-metrics runs on
-  the Mac itself (below); on mac-02 (`.40`) it is not installed yet, so
-  that Ollama is not scraped; the laptop (`.10`) has the `ollama-proxy-laptop`
+  directly is simply not counted. Ollama runs on four machines, and a
+  proxy watches exactly one: on the three Macs (mac-infra = Mac Studio `.35`,
+  mac-02 = MacBook `.40`, mac-mini `.68`) ollama-metrics runs on the Mac
+  itself (below); the laptop (`.10`) has the `ollama-proxy-laptop`
   container, which shares `ollama-proxy`'s definition by YAML anchor. Their scrape targets
   carry a `host` label spelled like that machine's `instance` in the
   `macos`/`windows` jobs, which is what lets the dashboard's one **Host**
@@ -413,8 +415,12 @@ never orphans another app that's still attached to it):
   run` on the Mac itself) call `<mac>:11434` directly, so
   `scripts/install-macos-ollama-proxy.sh` runs ollama-metrics *on each
   Mac*, on `:11434`, with Ollama moved to `127.0.0.1:11435` and the app's
-  "Expose to network" setting off. Prometheus scrapes `<mac>:11434` for
-  `host=mac-infra` (and `host=mac-02` once the script has run there), and on mac-infra
+  "Expose to network" setting off; its launchd agent (`ollama-metrics-start`)
+  re-checks at every login and, if the app holds `:11434` again (an update can
+  switch "Expose" back on), turns it off and restarts the app by process name
+  (the app's launchd label changes with each launch since the Electron app).
+  Prometheus scrapes `<mac>:11434` for `host=mac-infra`, `mac-02` and
+  `mac-mini` (a Mac without the script answers 404: down), and on mac-infra
   the `ollama-proxy` container becomes an unscraped relay to it (scraping
   both would count container traffic twice). LAN machines that are not containers
   (Claude Code on another Mac) use `https://ollama.infra.famillelallier.net`

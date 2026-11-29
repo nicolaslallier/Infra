@@ -123,17 +123,34 @@ model_list:
       model: openai/gpt-5-mini
       api_key: os.environ/OPENAI_API_KEY
 
-  # Embeddings for the MCP semantic tool filter (litellm_settings below):
-  # the Ollama on .10 (192.168.2.10, the Windows homelab host the stack runs
-  # on), through ollama-proxy-laptop (its metrics proxy, despite the name).
-  # Small and multilingual (the tools and the prompts are French/English).
-  # Pull it on .10 first: `ollama pull qwen3-embedding:0.6b`.
+  # Embeddings for the MCP semantic tool filter (litellm_settings below),
+  # index-vault and the RAG service: the Mac Studio only (192.168.2.35),
+  # through the stack's ollama-proxy relay like the chat models. One
+  # machine, no failover, and no cooldown (it would take the only deployment
+  # out for 300 s after one failure). litellm-pgvector embeds its search
+  # queries on the same Ollama (docker-compose.platform.yml): one model, one
+  # machine, so stored and query vectors match (1024 dimensions,
+  # litellm/rag.sql). Small and multilingual (French/English).
+  # Pull it on the Studio first: `ollama pull qwen3-embedding:0.6b`.
   - model_name: qwen3-embedding:0.6b
     litellm_params:
       model: ollama/qwen3-embedding:0.6b
-      api_base: http://ollama-proxy-laptop:11434
+      api_base: http://ollama-proxy:11434
+      timeout: 30
+      num_retries: 0
     model_info:
       mode: embedding
+
+  # A small local chat model on the laptop (.10), through ollama-proxy-laptop:
+  # quick answers that do not need a 27B on a Mac. Local, so listed in
+  # pii_policy.yaml's local_models (otherwise masked as if it left the house).
+  # One machine, no failover. `ollama pull nemotron-3-nano:4b` on .10.
+  - model_name: nemotron-3-nano:4b
+    litellm_params:
+      model: ollama_chat/nemotron-3-nano:4b
+      api_base: http://ollama-proxy-laptop:11434
+      timeout: 120
+      num_retries: 0
 
 # Vector stores (RAG): LiteLLM's own pgvector database (litellm_rag),
 # through litellm-pgvector (docker-compose.platform.yml; LiteLLM reads

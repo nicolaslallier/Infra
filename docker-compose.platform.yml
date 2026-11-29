@@ -313,14 +313,15 @@ services:
     environment:
       DATABASE_URL: postgresql://litellm_rag:${LITELLM_RAG_DB_PASSWORD:?Set LITELLM_RAG_DB_PASSWORD in .env (openssl rand -hex 24)}@postgres:5432/litellm_rag
       SERVER_API_KEY: ${LITELLM_PGVECTOR_API_KEY:?Set LITELLM_PGVECTOR_API_KEY in .env (echo "sk-$(openssl rand -hex 32)")}
-      # Embeds search queries: qwen3-embedding:0.6b (1024 dimensions) on .10's
-      # Ollama, the model LiteLLM declares too -- whatever adds content must
-      # embed it with the same model, or the distances mean nothing. Called
-      # directly through ollama-proxy-laptop's OpenAI-compatible /v1
+      # Embeds search queries: qwen3-embedding:0.6b (1024 dimensions) on the
+      # Mac Studio's Ollama, the model and machine LiteLLM declares too --
+      # whatever adds content must embed it with the same model, or the
+      # distances mean nothing. Called directly through ollama-proxy's
+      # (the relay to the Studio) OpenAI-compatible /v1
       # (openai/ prefix), not through LiteLLM, so this container needs no
       # LiteLLM key.
       EMBEDDING__MODEL: openai/qwen3-embedding:0.6b
-      EMBEDDING__BASE_URL: http://ollama-proxy-laptop:11434/v1
+      EMBEDDING__BASE_URL: http://ollama-proxy:11434/v1
       # Ollama ignores it; the client refuses an empty one.
       EMBEDDING__API_KEY: ollama
       EMBEDDING__DIMENSIONS: "1024"
