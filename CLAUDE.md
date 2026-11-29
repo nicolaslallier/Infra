@@ -510,10 +510,17 @@ RabbitMQ management (`rabbitmq.infra.famillelallier.net`),
 the Jarvis frontend (`jarvis.famillelallier.net`, also reachable at
 `jarvis.infra.famillelallier.net`), and LibreChat (`chat.famillelallier.net`,
 admin panel at `chat-admin.infra.famillelallier.net`) do. LibreChat is a
-Portainer stack of its own (compose in `~/OpenCode/LibreChat`), not a service
-of this repo: its `api` and `admin-panel` join `infra-net` under the aliases
-`librechat` / `librechat-admin` (`nginx/conf.d/librechat.conf`), and nothing
-else of it publishes a port. Heaven, the backup appliance
+Portainer stack of its own (`librechat`, a web-editor stack, not Git), not a
+service of this repo, and it runs on the **Mac mini** (environment 7, moved
+from the laptop on 2026-11-29; the laptop's stopped stack is the rollback):
+`api` publishes `:3080` and `admin-panel` `:3001` on 192.168.2.68, and
+`nginx/conf.d/librechat.conf` only terminates TLS and proxies there, like
+DarkAngel. It is off `infra-net`; its `librechat.yaml` and the Infra CA are
+inline compose `configs:` (a remote stack mounts nothing from a checkout), its
+secrets are the stack env, read through `env_file: stack.env`, and it reaches
+Ollama by LAN address and EA/Keycloak by name via `extra_hosts` to
+192.168.2.10. Its logs are not in Loki (Alloy reads only this host's Docker);
+its cAdvisor metrics come from `colima-mini`. Heaven, the backup appliance
 (`heaven.infra.famillelallier.net`), is another such outside stack
 (github.com/nicolaslallier/Heaven): its `heaven-web` container serves the
 interface and relays `/api/` to `heaven:8000` on its own, so
@@ -1076,7 +1083,7 @@ as `serve()` registers them — nothing arrives paused.
 Docker socket, and a deployment's `pull` steps can run shell commands — so
 whoever can write to Prefect's API is root on the daemon. Prefect OSS's API
 is open by default, and it is reachable at `prefect-server:4200` from every
-container on `infra-net` (LibreChat, Jarvis, EA, …), a path NGINX is not on.
+container on `infra-net` (Jarvis, EA, …), a path NGINX is not on.
 `PREFECT_AUTH_STRING` (`PREFECT_SERVER_API_AUTH_STRING` on the server,
 `PREFECT_API_AUTH_STRING` on `prefect-flows`) closes it and has a `:?`
 guard; `check-env` also asserts its `user:password` shape, since without a
