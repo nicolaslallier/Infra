@@ -65,4 +65,7 @@ jobs:
           # INFRA_CHECKOUT is the host checkout as the *daemon* sees it.
           INFRA_CHECKOUT: ${{ vars.INFRA_CHECKOUT || '/run/desktop/mnt/host/c/Users/nicol/OpenCode/Infra' }}
           INFRA_HOST: ${{ vars.INFRA_HOST || '192.168.2.10' }}
+          # Who the host checkout is handed back to after the deploy (it runs
+          # as root): the WSL user on the laptop, which reads .env from there.
+          CHECKOUT_OWNER: ${{ vars.CHECKOUT_OWNER || '1000:1000' }}
         run: ./scripts/ci-deploy.sh ${{ inputs.pull_images && 'pull' || 'up' }}

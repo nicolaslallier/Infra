@@ -801,6 +801,14 @@ Several things here are load-bearing.
   nothing to translate — the identical-paths idiom, for the usual reason: a
   nested bind mount is resolved by the daemon, not by the container asking
   for it.
+- **The checkout is handed back to `CHECKOUT_OWNER` on every exit** (repo
+  variable, default `1000:1000`, the laptop's WSL user). The deploy container
+  runs as root, and on C:\ (DrvFs through Docker Desktop) a file root writes
+  -- `git pull`, `vault-env.sh`'s `cp` of `.env`/`.env.bak` -- gets uid 0
+  stamped in, which WSL then honours: `.env` (600) becomes unreadable and
+  `make` in WSL dies on "Permission denied". An EXIT trap chowns (`find`,
+  `-h`, only what is not already the owner's) after `make`, failures
+  included. Empty `CHECKOUT_OWNER` turns it off.
 - **`INFRA_CHECKOUT` must end in `/Infra`,** and `ci-deploy.sh` refuses
   otherwise. The compose project name is the working directory's basename,
   and `make up` reaches the vault with `docker compose exec openbao`
