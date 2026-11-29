@@ -49,3 +49,5 @@ keys:
   - {alias: agent-test, team: agents, user: null}
   - {alias: agent-musique, team: agents, user: null}
   - {alias: rag, team: agents, user: null}
+  # LibreChat (chat.famillelallier.net, Mac mini): its only model endpoint.
+  - {alias: librechat, team: famille, user: null}
