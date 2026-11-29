@@ -503,7 +503,97 @@ def test_compose_service_holds_the_key_in_a_read_only_file_only():
 def test_inventory_env_pins_its_helper_and_cleans_up():
     sh = open(os.path.join(ROOT, "scripts", "inventory-env.sh")).read()
     assert re.search(r'HELPER_IMAGE="alpine:3\.22@sha256:[0-9a-f]{64}"', sh)
-    assert re.search(r"""trap "rm -f '/repo/\$1\.new'" EXIT""", sh)
+    assert "trap " in sh
+
+
+# A docker that runs `docker run ... -c <script>` locally, /repo pointing at the mounted dir, and
+# answers bao (docker exec) with FAKE_SECRET_JSON. Enough to run inventory-env.sh end to end, so a
+# quoting mistake in the inner script fails here and not on the deploy host.
+FAKE_DOCKER = r"""#!/usr/bin/env bash
+set -euo pipefail
+case "$1" in
+  ps) echo fakeid ;;
+  exec) cat >/dev/null; printf '%s' "$FAKE_SECRET_JSON" ;;
+  run)
+    shift; src=""; script=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -v) src="${2%%:/repo}"; shift 2 ;;
+        -c) script="$2"; shift 2; break ;;
+        *) shift ;;
+      esac
+    done
+    [ -z "${FAKE_FAIL_CHMOD:-}" ] || script="chmod() { return 1; }
+$script"
+    exec sh -c "${script//\/repo/$src}" "$@" ;;
+  *) echo "fake docker: unexpected $*" >&2; exit 99 ;;
+esac
+"""
+
+
+def run_inventory_env(fail_chmod=False, secret=None):
+    import shutil
+    import stat
+    import subprocess
+    import tempfile
+
+    tmp = tempfile.mkdtemp()
+    for rel in ("scripts/inventory-env.sh", "scripts/lib/bao.sh", "docker-compose.portainer.yml"):
+        os.makedirs(os.path.join(tmp, os.path.dirname(rel)), exist_ok=True)
+        shutil.copy(os.path.join(ROOT, rel), os.path.join(tmp, rel))
+    with open(os.path.join(tmp, ".openbao.env"), "w") as f:
+        f.write("BAO_TOKEN=fake-root-token\n")
+    os.makedirs(os.path.join(tmp, "bin"))
+    docker = os.path.join(tmp, "bin", "docker")
+    with open(docker, "w") as f:
+        f.write(FAKE_DOCKER)
+    os.chmod(docker, 0o755)
+    env = {k: v for k, v in os.environ.items() if k not in ("PORTAINER_INFRA_DIR", "DOCKER_HOST")}
+    env["PATH"] = os.path.join(tmp, "bin") + os.pathsep + env["PATH"]
+    env["FAKE_SECRET_JSON"] = json.dumps({"data": {"data": secret or {
+        "PORTAINER_API_KEY": KEY, "HOMELAB_INVENTORY_TOKEN": TOKEN}}})
+    if fail_chmod:
+        env["FAKE_FAIL_CHMOD"] = "1"
+    r = subprocess.run(["bash", os.path.join(tmp, "scripts", "inventory-env.sh")], env=env,
+                       capture_output=True, text=True, timeout=60)
+    out = os.path.join(tmp, ".portainer-inventory.env")
+    content = open(out).read() if os.path.exists(out) else None
+    mode = stat.S_IMODE(os.stat(out).st_mode) if content is not None else None
+    left = sorted(os.listdir(tmp))
+    shutil.rmtree(tmp)
+    return r, content, mode, left
+
+
+def test_inventory_env_runs_end_to_end():
+    r, content, mode, left = run_inventory_env()
+    assert r.returncode == 0, r.stderr
+    assert content.splitlines()[1:] == [f"HOMELAB_INVENTORY_TOKEN={TOKEN}", f"PORTAINER_API_KEY={KEY}",
+                                        "PORTAINER_BASE_URL=https://portainer:9443"], content
+    assert mode == 0o444 and ".portainer-inventory.env.new" not in left
+    assert TOKEN not in r.stdout + r.stderr and KEY not in r.stdout + r.stderr
+
+
+def test_inventory_env_leaves_no_key_behind_when_the_write_fails():
+    r, content, _, left = run_inventory_env(fail_chmod=True)
+    assert r.returncode != 0 and content is None
+    assert ".portainer-inventory.env.new" not in left, left
+
+
+def test_inventory_env_refuses_a_short_token_without_echoing_it():
+    r, content, _, _ = run_inventory_env(secret={"PORTAINER_API_KEY": KEY, "HOMELAB_INVENTORY_TOKEN": "short"})
+    assert r.returncode != 0 and content is None and "short" not in r.stderr.replace("is under", "")
+    assert KEY not in r.stderr
+
+
+def test_inventory_up_needs_neither_env_nor_portainer_api():
+    import subprocess
+
+    env = {k: v for k, v in os.environ.items() if k not in ("DOCKER_HOST", "PORTAINER_INFRA_DIR", "LAN_IP")}
+    r = subprocess.run(["make", "-n", "-C", ROOT, "inventory-up"], env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert "check-env" not in r.stdout and "portainer-net" not in r.stdout, r.stdout
+    assert "up -d --no-deps --force-recreate homelab-inventory" in r.stdout
+    assert re.search(r"LAN_IP=", r.stdout), r.stdout
 
 
 def test_vhost_exposes_one_read_and_nothing_else():

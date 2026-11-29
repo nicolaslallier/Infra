@@ -797,7 +797,15 @@ The same bearer token is copied to `infra/ea:PIPELINES_INVENTORY_TOKEN` for
 EA (rotate the two together); `openbao/policies/ea-deploy.hcl` lets EA's
 deploy read `infra/ea`, never `infra/homelab-inventory`.
 
-Operating it (after a merge: the image is built from GitHub main):
+Operating it (after a merge: the image is built from GitHub main). From the
+Mac's checkout (at `origin/main`, with `.openbao.env`, **no `.env` needed**:
+make sets `DOCKER_HOST=ssh://this@192.168.2.10` and `PORTAINER_INFRA_DIR`, so
+both targets act on the laptop's daemon and checkout) or from the laptop's WSL
+checkout, the same three commands. `inventory-up` runs neither `check-env`,
+`check-docker` nor `net` (they need the checkout's `.env` and guard whole-stack
+deploys); compose still interpolates the whole file, so `LAN_IP` defaults to
+`INFRA_HOST`. The compose file is read from the checkout make runs in: keep it
+at `origin/main`.
 
 ```bash
 make app-images      # builds infra-homelab-inventory:1 (CI's make up already did at the merge; a tag present is not rebuilt)
