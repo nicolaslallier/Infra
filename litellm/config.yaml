@@ -90,6 +90,20 @@ model_list:
       allowed_fails: 0
       cooldown_time: 300
 
+  # exo cluster on the Macs (Mac Studio + MacBook, one instance sharded over both), OpenAI
+  # dialect. The alias is exo's model id. The api_base is written literally, not os.environ/:
+  # pii_policy.py counts an openai/ deployment as local only at that exact address (otherwise
+  # openai/ is api.openai.com). One deployment (the cluster is one instance: if a Mac is gone,
+  # every node fails), so no cooldown, like the embeddings. exo serves only the models placed in
+  # its UI: if this one is not running, the request fails, it does not load on demand.
+  - model_name: mlx-community/Qwen3.6-35B-A3B-4bit
+    litellm_params:
+      model: openai/mlx-community/Qwen3.6-35B-A3B-4bit
+      api_base: http://192.168.2.35:52415/v1
+      api_key: "x"
+      timeout: 400
+      num_retries: 0
+
   # Cloud models, one per provider. Real money: the 200 CAD/month cap is
   # litellm_settings.max_budget below, split per team in teams.yaml; a team
   # reaches these only if it lists the alias in `models:`. No fallback to or

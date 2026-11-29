@@ -107,6 +107,34 @@ def test_validate_rejects_local_model_not_on_ollama():
     assert has(errors(p=p, c=c), "vertex-thing"), errors(p=p, c=c)  # any non-Ollama provider, not just three
 
 
+EXO = "http://192.168.2.35:52415/v1"
+
+
+def _with_openai(name, **params):
+    c = copy.deepcopy(CONFIG)
+    c["model_list"].append({"model_name": name, "litellm_params": {"model": f"openai/{name}", **params}})
+    p = copy.deepcopy(P)
+    p["local_models"].append(name)
+    return errors(p=p, c=c)
+
+
+def test_validate_accepts_exo_on_the_lan():
+    assert _with_openai("mlx-community/Qwen3.6-35B-A3B-4bit", api_base=EXO, api_key="x") == []
+
+
+def test_validate_rejects_openai_without_the_exo_base():
+    assert has(_with_openai("gpt-local"), "gpt-local")  # no api_base: api.openai.com
+    assert has(_with_openai("gpt-local", api_base="https://api.openai.com/v1"), "gpt-local")
+    assert has(_with_openai("gpt-local", api_base="os.environ/EXO_API_BASE"), "gpt-local")  # unverifiable
+    assert has(_with_openai("gpt-local", api_base=EXO + "/"), "gpt-local")  # exact match only
+
+
+def test_validate_rejects_a_local_alias_with_one_remote_deployment():
+    c = copy.deepcopy(CONFIG)
+    c["model_list"].append({"model_name": "qwen3.8:27b-mlx", "litellm_params": {"model": "openai/gpt-5-mini"}})
+    assert has(errors(c=c), "qwen3.8:27b-mlx"), errors(c=c)
+
+
 def test_validate_rejects_unknown_group():
     p = copy.deepcopy(P)
     p["teams"]["famille"] = ["identifiants", "secrets"]
