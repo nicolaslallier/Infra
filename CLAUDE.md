@@ -939,7 +939,7 @@ default is 10 minutes, which silently drops idle Postgres connections
 
 ### DarkAngel: runs on the Mac mini
 
-DarkAngel now runs on the Mac mini (Portainer environment 7, 192.168.2.67)
+DarkAngel now runs on the Mac mini (Portainer environment 7, 192.168.2.68)
 with its own nginx on :8088. `nginx/conf.d/darkangel.conf` only terminates TLS and proxies there.
 From this stack it uses Postgres (`${LAN_IP}:5432`, stream.d/postgres.conf)
 and Prometheus' query API (`${LAN_IP}:8480`, conf.d/darkangel-lan.conf,
