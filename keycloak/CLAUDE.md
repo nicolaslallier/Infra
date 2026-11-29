@@ -103,8 +103,11 @@ It holds three clients — `ea-spa` (public, PKCE, the SPA's browser
 sessions), `ea-mcp` (public, PKCE, an agent talking to `/mcp` via the same
 authorization-code flow but with a loopback redirect since there is no
 browser origin to restrict it to) and `ea-pipelines` (confidential, service
-account only — no human ever logs in as it) — plus one realm role,
-`ea-editor`, that gates writes (reading the catalogue needs no role). All
+account only — no human ever logs in as it) — plus two realm roles:
+`ea-editor`, that gates writes (reading the catalogue needs no role), and
+`ea-approver`, that approves, rejects and locks elements and publishes
+packages (EA `docs/adr/0048`). Neither is composite: `ea-approver` does
+**not** imply `ea-editor`, so a person who approves and edits holds both. All
 three clients carry an `oidc-audience-mapper` stamping `ea-api` into the
 access token, because the EA API validates that audience rather than
 trusting whichever client requested the token.
@@ -165,7 +168,13 @@ console afterwards exactly like `jarvis`'s.
 
 `--import-realm` only seeds a realm that does not exist yet — editing this
 file after the first `make up` does not touch the live `ea` realm; repeat
-the change in the admin console too.
+the change in the admin console too. `ea-approver` arrived after the live
+realm, so `make keycloak-ea-approver user=<username>`
+(`scripts/keycloak-ea-approver.sh`, kcadm in the Keycloak container, run
+where `make keycloak-seed-users` runs) creates it there if missing, refuses a
+composite one, and grants it to that user; idempotent. Without `user=` it
+lists the humans holding `ea-editor`. The import has no human user, so the
+grant itself never comes from this file.
 
 ## Infra: SeaweedFS admin gate, STS and Prefect (realm `infra`)
 

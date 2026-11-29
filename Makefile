@@ -10,7 +10,7 @@ SHELL := bash
 .PHONY: help test init net certs seal-key app-images up down restart logs ps status pull config \
 	shell psql provision-app provision-monitoring-role provision-litellm-rag index-vault provision-grafana-litellm litellm-provision hosts dns-provision \
 	dns-check clean check-env check-docker docker-start docker-stop \
-	migrate-volumes keycloak-seed-users s3-provision ntfy-provision rabbitmq-provision \
+	migrate-volumes keycloak-seed-users keycloak-ea-approver s3-provision ntfy-provision rabbitmq-provision \
 	vault-init vault-seed vault-oidc vault-seed-ea vault-env vault-render vault-status vault-cli vault-backup-token \
 	portainer-up portainer-down portainer-restart portainer-logs \
 	runners-up runners-down runners-restart runners-logs runners-status runners-pull \
@@ -357,6 +357,9 @@ dns-check: check-env ## Query the dns service to verify answers
 
 keycloak-seed-users: check-env ## Set nurse.demo / examiner.demo login passwords
 	@./scripts/keycloak-seed-users.sh
+
+keycloak-ea-approver: check-env ## Create realm role ea-approver in realm ea and grant it to a user (user=<username>; none lists the ea-editor holders)
+	@./scripts/keycloak-ea-approver.sh "$(user)"
 
 s3-provision: check-env ## Create/update an app's S3 bucket + identity (app=<name> [bucket=] [versioned=1] [actions=Read,List])
 	@test -n "$(app)" || { echo "usage: make s3-provision app=<name> [bucket=<bucket>] [versioned=1] [actions=<Read,Write,List,Tagging>]" >&2; exit 1; }

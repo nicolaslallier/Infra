@@ -161,6 +161,64 @@ else
 fi
 rm -rf "${gc:?}"
 
+echo "== ea realm roles + keycloak-ea-approver.sh (fake kcadm, nothing reaches Keycloak)"
+if jq -e '[.roles.realm[] | select(.name == "ea-editor" or .name == "ea-approver")]
+		| length == 2 and all(.composite == false and (has("composites") | not))' \
+		keycloak/realm-import/ea-realm.json >/dev/null; then
+	pass "ea-realm.json: ea-editor and ea-approver, neither composite"
+else
+	fail "ea-realm.json: ea-editor and ea-approver, neither composite"
+fi
+ka="$(mktemp -d "$cache/ka.XXXXXX")"
+mkdir "$ka/scripts" "$ka/bin" "$ka/state"
+cp scripts/keycloak-ea-approver.sh "$ka/scripts/"
+printf 'KEYCLOAK_ADMIN=admin\nKEYCLOAK_ADMIN_PASSWORD=x\n' >"$ka/.env"
+cat >"$ka/bin/docker" <<'FAKE'
+#!/usr/bin/env bash
+# `docker exec -i <c> kcadm.sh ...`: records the kcadm call, answers from $ST.
+shift 4
+printf '%s\n' "$*" >>"$ST/log"
+case "$1 $2" in
+  "config credentials") ;;
+  "get roles/ea-approver")
+    [ -f "$ST/role" ] || { echo "Resource not found" >&2; exit 1; }
+    printf '{"name":"ea-approver","composite":%s}\n' "$(cat "$ST/composite" 2>/dev/null || echo false)" ;;
+  "create roles") touch "$ST/role" ;;
+  "get roles/ea-editor/users")
+    echo '[{"username":"nicolas"},{"username":"service-account-ea-pipelines"}]' ;;
+  "get users") echo '[{"id":"u1","username":"nicolas"},{"id":"u2","username":"nicolas2"}]' ;;
+  "add-roles "*) touch "$ST/mapped" ;;
+  "get users/u1/role-mappings/realm")
+    if [ -f "$ST/mapped" ]; then echo '[{"name":"ea-editor"},{"name":"ea-approver"}]'; else echo '[{"name":"ea-editor"}]'; fi ;;
+  *) echo "fake kcadm: unexpected $*" >&2; exit 1 ;;
+esac
+FAKE
+chmod +x "$ka/bin/docker"
+kea() { ST="$ka/state" PATH="$ka/bin:$PATH" bash "$ka/scripts/keycloak-ea-approver.sh" "$@" 2>&1; }
+out="$(kea nicolas)"; code=$?
+if [ "$code" = 0 ] && grep -q '^create roles -r ea -s name=ea-approver' "$ka/state/log" \
+	&& grep -q '^add-roles -r ea --uid u1 --rolename ea-approver$' "$ka/state/log" \
+	&& grep -qF "holds: ea-approver, ea-editor" <<<"$out"; then
+	pass "keycloak-ea-approver: creates the role and grants it to the exact user"
+else fail "keycloak-ea-approver: creates the role and grants it" "exit $code: $out"$'\n'"$(cat "$ka/state/log")"; fi
+: >"$ka/state/log"; out="$(kea nicolas)"; code=$?
+if [ "$code" = 0 ] && ! grep -q '^create ' "$ka/state/log"; then
+	pass "keycloak-ea-approver: second run creates nothing"
+else fail "keycloak-ea-approver: second run creates nothing" "exit $code: $out"$'\n'"$(cat "$ka/state/log")"; fi
+out="$(kea)"; code=$?
+if [ "$code" -ne 0 ] && grep -qF '  nicolas' <<<"$out" && ! grep -qF 'service-account' <<<"$out"; then
+	pass "keycloak-ea-approver: no user -> usage + human ea-editor holders"
+else fail "keycloak-ea-approver: no user -> usage" "exit $code: $out"; fi
+out="$(kea nobody)"; code=$?
+if [ "$code" -ne 0 ] && grep -qF "no user 'nobody'" <<<"$out"; then
+	pass "keycloak-ea-approver: unknown user refused"
+else fail "keycloak-ea-approver: unknown user refused" "exit $code: $out"; fi
+echo true >"$ka/state/composite"; : >"$ka/state/log"; out="$(kea nicolas)"; code=$?
+if [ "$code" -ne 0 ] && grep -qF 'is composite' <<<"$out" && ! grep -q '^add-roles' "$ka/state/log"; then
+	pass "keycloak-ea-approver: composite role refused before any grant"
+else fail "keycloak-ea-approver: composite role refused" "exit $code: $out"; fi
+rm -rf "${ka:?}"
+
 if [ "${TEST_ONLY:-}" != "unit" ]; then
 	# Under $HOME, not $TMPDIR: the checks bind-mount this path and the daemon
 	# resolves it, and $HOME is shared with the VM by Docker Desktop and Colima
