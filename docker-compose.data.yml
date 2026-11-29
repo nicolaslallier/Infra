@@ -1,6 +1,5 @@
-# The "data" stack, on the laptop (192.168.2.10, environment "-" in
-# stacks.conf; it ran on the Mac mini for a while, and the notes below still
-# say so -- CLAUDE.md "Single-host layout" wins): object storage (SeaweedFS s3 + s3-admin), the message
+# The "data" stack, on the Mac mini (Portainer environment 7, Colima VM
+# 192.168.2.68): object storage (SeaweedFS s3 + s3-admin), the message
 # broker (RabbitMQ) and push notifications (ntfy) -- the stateful services
 # the apps use -- split out of the infra stack (see stacks.conf, and
 # CLAUDE.md "Portainer-managed stack"). It publishes its ports on the mini's

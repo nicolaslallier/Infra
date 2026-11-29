@@ -1,6 +1,5 @@
-# The "postgres" stack, on the laptop (192.168.2.10, environment "-" in
-# stacks.conf; it ran on the Mac mini for a while, and the notes below still
-# say so -- CLAUDE.md "Single-host layout" wins): PostgreSQL, pgAdmin and the Postgres exporter, split out of
+# The "postgres" stack, on the Mac mini (Portainer environment 7, Colima VM
+# 192.168.2.67): PostgreSQL, pgAdmin and the Postgres exporter, split out of
 # the infra stack so a merge that touches anything else no longer restarts
 # the database (see stacks.conf, and CLAUDE.md "Portainer-managed stack").
 #
