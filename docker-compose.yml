@@ -30,10 +30,10 @@ services:
       - "80:80"
       - "443:443"
       - "127.0.0.1:5432:5432"
-      # DarkAngel on the Mac Studio (and Keycloak on the Mac mini) reach
+      # DarkAngel and Keycloak on the Mac mini reach
       # Postgres here, relayed to the mini. LAN only: the router forwards no 5432.
       - "${LAN_IP:?Set LAN_IP in .env}:5432:5432"
-      # DarkAngel's dashboard on the Mac Studio: Prometheus' query API only
+      # DarkAngel's dashboard on the Mac mini: Prometheus' query API only
       # (conf.d/darkangel-lan.conf). LAN only.
       - "${LAN_IP:?Set LAN_IP in .env}:8480:8480"
       # Grafana on the Mac mini: read-only Prometheus, Loki and Tempo APIs

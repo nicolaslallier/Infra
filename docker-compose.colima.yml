@@ -66,6 +66,6 @@ services:
       - /var/lib/docker:/var/lib/docker:ro
     ports:
       # Neither 8080 (Keycloak on the Mac mini's VM) nor 8088 (DarkAngel's
-      # nginx on the Mac Studio's VM, nginx/conf.d/darkangel.conf).
+      # nginx, also on the Mac mini's VM, nginx/conf.d/darkangel.conf).
       - "9338:8080"
     mem_limit: 256m
