@@ -31,6 +31,47 @@ services:
     networks:
       - infra-net
 
+  homelab-inventory:
+    # Read-only, sanitised inventory of what Portainer runs (inventory/), for EA's
+    # `decouvrir-homelab` flow, served by nginx at inventaire.infra.famillelallier.net/v1/inventory
+    # behind a bearer token. Here, beside Portainer and outside every stack's env, because it holds
+    # a Portainer API key -- an administrator's, CE has nothing less (CLAUDE.md "The homelab
+    # inventory": the one container allowed such a key). Started by `make inventory-up`, never by
+    # `make portainer-up`: Portainer must not depend on it.
+    #
+    # The key and the token arrive in ONE file, bind-mounted read-only and rendered by
+    # `make inventory-env` from OpenBao infra/homelab-inventory -- never `environment:`, never
+    # env_file, never .env. create_host_path: false, so a missing file fails this service instead
+    # of Docker creating a directory in its place. No socket, no capability, no published port,
+    # read-only root, non-root user. Built by `make app-images` (scripts/portainer-images.sh):
+    # bump the tag there and here together when inventory/ changes.
+    image: infra-homelab-inventory:1
+    pull_policy: never
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - type: bind
+        # The checkout as the daemon sees it: `make inventory-up` sets INFRA_DIR (see the Makefile).
+        source: ${INFRA_DIR:-.}/.portainer-inventory.env
+        target: /run/secrets/homelab-inventory.env
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    mem_limit: 128m
+    networks:
+      - infra-net
+
 networks:
   infra-net:
     external: true

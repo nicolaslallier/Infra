@@ -12,7 +12,7 @@ SHELL := bash
 	dns-check clean check-env check-docker docker-start docker-stop \
 	migrate-volumes keycloak-seed-users keycloak-ea-approver s3-provision ntfy-provision rabbitmq-provision \
 	vault-init vault-seed vault-oidc vault-seed-ea vault-env vault-render vault-status vault-cli vault-backup-token \
-	portainer-up portainer-down portainer-restart portainer-logs \
+	portainer-up portainer-down portainer-restart portainer-logs inventory-env inventory-up \
 	runners-up runners-down runners-restart runners-logs runners-status runners-pull \
 	runners-env \
 	dev-image dev-up dev-down dev-test run-image run-up run-down
@@ -223,7 +223,7 @@ PORTAINER_COMPOSE := docker compose -f docker-compose.portainer.yml
 ##@ Portainer itself
 portainer-up: check-env check-docker net ## Start Portainer (its own compose project)
 	@docker volume create infra_portainer-data >/dev/null
-	$(PORTAINER_COMPOSE) up -d
+	$(PORTAINER_COMPOSE) up -d portainer
 	@echo
 	@. ./.env; echo "Portainer -> https://$$LAN_IP:9443 (direct, no nginx)"
 	@echo "           https://$(PORTAINER_HOST) (via nginx)"
@@ -237,6 +237,17 @@ portainer-down: ## Stop Portainer (keeps its volume)
 
 portainer-restart: ## Restart Portainer
 	$(PORTAINER_COMPOSE) restart
+
+# The read-only homelab inventory (service homelab-inventory of the same compose project; CLAUDE.md
+# "The homelab inventory"). Its key file sits in the checkout the daemon mounts from -- the laptop's,
+# PORTAINER_INFRA_DIR, when make runs on the Mac -- with /mnt/<d>/ rewritten as Docker Desktop sees it.
+INVENTORY_DIR := $(patsubst /mnt/%,/run/desktop/mnt/host/%,$(or $(PORTAINER_INFRA_DIR),$(CURDIR)))
+
+inventory-env: ## Render .portainer-inventory.env from the vault (infra/homelab-inventory), on the daemon's checkout
+	@./scripts/inventory-env.sh
+
+inventory-up: check-env check-docker net ## (Re)create the homelab inventory only (needs app-images and inventory-env; Portainer untouched)
+	INFRA_DIR=$(INVENTORY_DIR) $(PORTAINER_COMPOSE) up -d --no-deps --force-recreate homelab-inventory
 
 # Not `compose logs`: that interpolates the file, so it needs .env (LAN_IP).
 portainer-logs: ## Tail Portainer's logs

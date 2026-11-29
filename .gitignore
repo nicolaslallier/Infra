@@ -1,6 +1,8 @@
 .env
 .env.bak
 .portainer.env
+# The homelab inventory's Portainer key and bearer token (make inventory-env).
+.portainer-inventory.env
 .runner.env
 .openbao.env
 certs/*
