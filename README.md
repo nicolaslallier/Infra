@@ -563,8 +563,11 @@ holds a Portainer key, and what bounds it). Once, in this order:
 
 3. **Merge** the PR that adds `inventory/`. CI's `make up` redeploys `infra`
    (the vhost answers 502 until the container exists) and builds
-   `infra-homelab-inventory:1` (its `app-images` step). Then, on the deploy
-   checkout at `origin/main`:
+   `infra-homelab-inventory:1` (its `app-images` step). Then, from the Mac's
+   `~/Code/Infra` (on `main`, at `origin/main`, with `.openbao.env`; no `.env`
+   needed: make talks to the laptop over `DOCKER_HOST=ssh://this@192.168.2.10`
+   and writes into the laptop's checkout) -- or the same commands from the
+   laptop's WSL checkout:
 
    ```bash
    # EA's deploy policy, now that the file is on main: compare with the live one, then write it.

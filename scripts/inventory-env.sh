@@ -60,7 +60,9 @@ jq -r '"# Rendered by make inventory-env from OpenBao infra/homelab-inventory. D
       [ -f /repo/docker-compose.portainer.yml ] || { echo "no docker-compose.portainer.yml in the mounted dir: not the checkout" >&2; exit 1; }
       [ ! -d "/repo/$1" ] || { echo "/repo/$1 is a directory (a bind mount created it): remove it first" >&2; exit 1; }
       # A failed write must not leave the key behind (an untracked .new also trips sync_host_checkout).
-      trap "rm -f '/repo/$1.new'" EXIT
+      # No single quote anywhere in this script: it is itself single-quoted, and one would hand
+      # the rest to the host bash (set -u: "$1: unbound variable"). $1 is a fixed file name.
+      trap "rm -f /repo/$1.new" EXIT
       umask 077
       cat > "/repo/$1.new"
       chmod 0444 "/repo/$1.new"

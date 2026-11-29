@@ -246,8 +246,13 @@ INVENTORY_DIR := $(patsubst /mnt/%,/run/desktop/mnt/host/%,$(or $(PORTAINER_INFR
 inventory-env: ## Render .portainer-inventory.env from the vault (infra/homelab-inventory), on the daemon's checkout
 	@./scripts/inventory-env.sh
 
-inventory-up: check-env check-docker net ## (Re)create the homelab inventory only (needs app-images and inventory-env; Portainer untouched)
-	INFRA_DIR=$(INVENTORY_DIR) $(PORTAINER_COMPOSE) up -d --no-deps --force-recreate homelab-inventory
+# No check-env, check-docker or net: they need this checkout's .env (the Mac has none) and guard
+# whole-stack deploys. Compose still interpolates the whole file, so LAN_IP (used only by the
+# portainer service, which this does not touch) defaults to INFRA_HOST, the address check-env holds
+# it to. Same command from the Mac (DOCKER_HOST=ssh://..., the laptop's checkout) or from the
+# laptop's WSL checkout.
+inventory-up: ## (Re)create the homelab inventory only (needs app-images and inventory-env; Portainer untouched)
+	LAN_IP="$${LAN_IP:-$(INFRA_HOST)}" INFRA_DIR=$(INVENTORY_DIR) $(PORTAINER_COMPOSE) up -d --no-deps --force-recreate homelab-inventory
 
 # Not `compose logs`: that interpolates the file, so it needs .env (LAN_IP).
 portainer-logs: ## Tail Portainer's logs
