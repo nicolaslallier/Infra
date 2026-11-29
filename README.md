@@ -513,7 +513,12 @@ gate: the EA API and its `/mcp` verify the token themselves, so
 
 1. In the `ea` realm, **Users** → **Add user** for each human, then give
    editors the realm role `ea-editor` on that user's **Role mapping** tab
-   (reading the catalogue needs no role).
+   (reading the catalogue needs no role), and approvers the realm role
+   `ea-approver` (approving, rejecting, locking, publishing a package). The
+   second does not imply the first: someone who approves and edits needs
+   both. `make keycloak-ea-approver user=<username>` creates `ea-approver`
+   on a realm that predates it and grants it (idempotent; no `user=` lists
+   the `ea-editor` holders).
 2. **Clients** → `ea-pipelines` → **Credentials**, copy the client secret
    into EA's `pipelines/.env` as `PIPELINES_EA_CLIENT_SECRET`.
 3. **Do not add LAN origins to `ea-spa`.** A plain-http LAN origin such as

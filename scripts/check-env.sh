@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Asserts that .env can actually bring the stack up, before anything deploys
 # or provisions against it. Run by `make up`, `config`, `provision-app`,
-# `dns-provision`, `dns-check`, `keycloak-seed-users` and `s3-provision`.
+# `dns-provision`, `dns-check`, `keycloak-seed-users`, `keycloak-ea-approver`
+# and `s3-provision`.
 #
 # Three classes of problem, all of which used to surface far from .env:
 #
