@@ -72,7 +72,7 @@ app-volumes: ## Ensure the external volumes shared with app stacks exist (via Po
 # and here rather than via `build:` because Portainer's
 # Git stacks do not reliably build. Change the commit here and the tag in
 # docker-compose.yml together; a tag already on the daemon is not rebuilt.
-OLLAMA_PROXY_REF := 2762bfb3c5d5d044a1380d17e89fd303687b2c12
+OLLAMA_PROXY_REF := 40be35bad39e485df90fdca135320df8757b319a
 # litellm-pgvector (BerriAI/litellm-pgvector, no published image): the
 # OpenAI-compatible vector store API LiteLLM's pg_vector provider talks to.
 # Same rule: change the commit here and the tag in docker-compose.platform.yml together.

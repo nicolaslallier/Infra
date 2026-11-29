@@ -17,7 +17,7 @@ services:
   # that machine's `instance` in the macos/windows jobs. ollama-proxy itself
   # is mac-infra, the default every client uses.
   ollama-proxy: &ollama-proxy
-    image: infra-ollama-proxy:2762bfb
+    image: infra-ollama-proxy:40be35b
     pull_policy: never
     restart: unless-stopped
     environment: &ollama-proxy-env
