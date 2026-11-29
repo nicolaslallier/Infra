@@ -21,7 +21,7 @@ is how a `.env` that `check-env` rejects gets repaired, so requiring it first
 would deadlock.
 
 `up`, `pull`, `config`, `provision-app`, `dns-provision`, `dns-check`,
-`keycloak-seed-users` and `s3-provision` run `check-env`
+`keycloak-seed-users`, `keycloak-ea-approver` and `s3-provision` run `check-env`
 (`scripts/check-env.sh`) first — see "Preflight: `make check-env`" below for
 what it asserts and why each check exists. `up`, `pull`, `config`,
 and `portainer-up` also run `check-docker` (see "Runtime: Docker Desktop"

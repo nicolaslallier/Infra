@@ -6,7 +6,8 @@
   "resetPasswordAllowed": false,
   "roles": {
     "realm": [
-      { "name": "ea-editor", "description": "May change the EA catalogue. Reading needs no role." }
+      { "name": "ea-editor", "description": "May change the EA catalogue. Reading needs no role.", "composite": false },
+      { "name": "ea-approver", "description": "May approve, reject and lock EA elements and publish packages. Does not imply ea-editor.", "composite": false }
     ]
   },
   "clients": [
