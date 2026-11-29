@@ -146,9 +146,9 @@ never orphans another app that's still attached to it):
   `/ui`). OpenAI- and Anthropic-format API in front of Ollama on the
   MacBook (by LAN address) and, through `ollama-proxy`, on the Mac Studio. The MCP
   semantic tool filter ("Enable Semantic Filtering") embeds with
-  `qwen3-embedding:0.6b`, balanced between .10's Ollama (192.168.2.10, via `ollama-proxy-laptop`)
-  and the Mac mini's (192.168.2.68, which serves embeddings only); .10 also serves the small local
-  chat alias `nemotron-3-nano:4b` (in `pii_policy.yaml`'s `local_models`). A stale
+  `qwen3-embedding:0.6b` on the Mac Studio's Ollama (192.168.2.35, via `ollama-proxy`), the only
+  machine that serves embeddings; .10 (via `ollama-proxy-laptop`) serves the small local chat alias
+  `nemotron-3-nano:4b` (in `pii_policy.yaml`'s `local_models`). A stale
   `mcp_semantic_tool_filter` key in the DB (its `embedding_model` not in `model_list`) overrides
   the file and silently turns the filter off; in 1.108 the UI refuses to write it while the file
   owns the key (`reject_config_owned_writes`), so only a row from an older version can do this
@@ -254,8 +254,8 @@ never orphans another app that's still attached to it):
   database/role `litellm_rag` (tables `vector_stores`, `embeddings` with
   `vector(1024)` + HNSW, from `litellm/rag.sql`; `make provision-litellm-rag`
   runs provision-app then that file, idempotent, and must precede its first
-  deploy). Queries are embedded with `qwen3-embedding:0.6b` on .10's Ollama
-  (via `ollama-proxy-laptop`); content added through its
+  deploy). Queries are embedded with `qwen3-embedding:0.6b` on the Mac Studio's
+  Ollama (via `ollama-proxy`); content added through its
   `/v1/vector_stores/{id}/embeddings[/batch]` must use the same model.
   Secrets: `LITELLM_PGVECTOR_API_KEY`, `LITELLM_RAG_DB_PASSWORD`. infra-net
   only, no vhost.
