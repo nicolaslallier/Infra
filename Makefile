@@ -29,7 +29,7 @@ PORTAINER_HOST ?= portainer.infra.famillelallier.net
 # From the Mac, every docker/compose call -- and so the Portainer API calls,
 # which run in a curl container -- goes there over SSH (key auth required).
 # 'make DOCKER_HOST=' targets the local daemon instead.
-INFRA_HOST ?= 192.168.2.10
+INFRA_HOST ?= 192.168.1.252
 INFRA_SSH_USER ?= this
 ifeq ($(shell uname -s),Darwin)
 export DOCKER_HOST ?= ssh://$(INFRA_SSH_USER)@$(INFRA_HOST)

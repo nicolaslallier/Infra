@@ -12,7 +12,7 @@ LOCAL_PREFIXES = ("ollama/", "ollama_chat/")  # the inverted rule again: only Ol
 # ...and the exo cluster on the Macs, which speaks OpenAI's dialect. `openai/` alone would also be
 # api.openai.com, so it counts as local only with an api_base written literally in config.yaml and
 # equal to one of these (never os.environ/..., which this check cannot see).
-LOCAL_OPENAI_BASES = ("http://192.168.2.35:52415/v1",)
+LOCAL_OPENAI_BASES = ("http://192.168.1.142:52415/v1",)
 
 
 def _is_local(params: dict) -> bool:

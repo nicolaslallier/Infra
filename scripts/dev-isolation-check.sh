@@ -54,7 +54,7 @@ refused "https://example.com" https://example.com
 refused "https://140.82.112.3 (IP literal, PTR in .github.com)" -k https://140.82.112.3
 refused "http://example.com" http://example.com
 refused "http://140.82.112.3" http://140.82.112.3
-refused "http://192.168.2.35:11434 (LAN)" http://192.168.2.35:11434
+refused "http://192.168.1.142:11434 (LAN)" http://192.168.1.142:11434
 refused "http://postgres:5432 (infra-net)" http://postgres:5432
 refused "http://nginx (infra-net)" http://nginx
 refused "http://s3:8888 (filer)" http://s3:8888

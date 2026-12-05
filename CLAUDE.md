@@ -67,7 +67,7 @@ never orphans another app that's still attached to it):
 - **`postgres`** (own stack, `docker-compose.postgres.yml`, with `pgadmin` and
   `postgres-exporter`) — `pgvector/pgvector:0.8.6-pg18-bookworm` (Postgres 18 + pgvector;
   Debian bookworm — no alpine tag for pg18). Runs on the **laptop**
-  (192.168.2.10, the deploy host, environment `-`) like every shared service
+  (192.168.1.252, the deploy host, environment `-`) like every shared service
   (see "Single-host layout"); apps on infra-net use `postgres:5432` and LAN
   clients (the Mac mini's stacks) reach it through NGINX on `LAN_IP:5432`.
   Per-app provisioning also runs `CREATE EXTENSION IF NOT EXISTS vector`
@@ -145,7 +145,7 @@ never orphans another app that's still attached to it):
   `/ui`). OpenAI- and Anthropic-format API in front of Ollama on the
   MacBook (by LAN address) and, through `ollama-proxy`, on the Mac Studio. The MCP
   semantic tool filter ("Enable Semantic Filtering") embeds with
-  `qwen3-embedding:0.6b` on the Mac Studio's Ollama (192.168.2.35, via `ollama-proxy`), the only
+  `qwen3-embedding:0.6b` on the Mac Studio's Ollama (192.168.1.142, via `ollama-proxy`), the only
   machine that serves embeddings; .10 (via `ollama-proxy-laptop`) serves the small local chat alias
   `nemotron-3-nano:4b` (in `pii_policy.yaml`'s `local_models`). A stale
   `mcp_semantic_tool_filter` key in the DB (its `embedding_model` not in `model_list`) overrides
@@ -293,7 +293,7 @@ never orphans another app that's still attached to it):
   code), `.md` only, never under `.obsidian/`, paths normalised, reads capped at 1 MiB, searches
   bounded, and it refuses any request without `OBSIDIAN_MCP_TOKEN`. A third server, `rag`, is not
   in this stack: it is the RAG repo's service in the MacBook's Colima VM, registered by LAN IP
-  (`http://192.168.2.40:8000/mcp`, plain HTTP) with bearer `RAG_MCP_TOKEN` (= `RAG_JETON` in
+  (`http://192.168.1.130:8000/mcp`, plain HTTP) with bearer `RAG_MCP_TOKEN` (= `RAG_JETON` in
   `infra/rag`, rotate both together); seven read-only `rag_*` tools, `admin` only. MCP arguments are not masked
   (they are the owner's action); what comes back to a cloud model is, as a `tool_result`. The gate
   also refuses provider-native MCP (`mcp_servers`, `mcp_toolset`, an `mcp` tool whose `server_url`
@@ -395,7 +395,7 @@ never orphans another app that's still attached to it):
   `PREFECT_AUTH_STRING` is not optional.
 - **`ollama-proxy`** — the only way this stack reaches Ollama, which runs
   on a Mac outside it (`OLLAMA_UPSTREAM_URL`, default
-  `http://192.168.2.35:11434`). Ollama has no `/metrics` (upstream PRs
+  `http://192.168.1.142:11434`). Ollama has no `/metrics` (upstream PRs
   #16998/#18508 still open), so every client on `infra-net` — LibreChat,
   `prefect-flows` — calls `http://ollama-proxy:11434` instead, and the proxy
   counts tokens, latency and loaded models per model (job `ollama`,
@@ -466,7 +466,7 @@ never orphans another app that's still attached to it):
   or keys. Re-run the target after a LiteLLM upgrade recreates the table.
   Dashboard `postgresql.json` (`uid: postgresql`) covers every PostgreSQL of
   the house: job `postgres` has two targets, `postgres-exporter:9187` labelled
-  `cluster="infra"` and the RAG repo's exporter at `192.168.2.40:9187`
+  `cluster="infra"` and the RAG repo's exporter at `192.168.1.130:9187`
   (MacBook, `cluster="rag"`, its own `deploy/portainer-stack.yml`, DSN base
   `rag`, role `monitoring` created by `rag migrer`). A `pg_*` query without a
   `cluster=` matcher mixes the two instances (`infra-overview` filters
@@ -490,7 +490,7 @@ never orphans another app that's still attached to it):
   (`node_exporter` on darwin)" below.
 - **Colima VMs** — three Linux VMs: the Mac Studio's (bridged, its own
   192.168.2.66), the Mac mini's and the MacBook's (shared mode: they answer on
-  the Mac's address, 192.168.2.68 / .40). Each runs the Linux node-exporter on
+  the Mac's address, 192.168.1.63 / .40). Each runs the Linux node-exporter on
   **:9110** (in shared mode :9100 is the Mac's darwin node_exporter, job
   `macos`) and cadvisor (:9338) from `docker-compose.colima.yml`, deployed as
   `colima-studio` (environment 6), `colima-mini` (7) and `colima-macbook` (8).
@@ -513,13 +513,13 @@ admin panel at `chat-admin.infra.famillelallier.net`) do. LibreChat is a
 Portainer stack of its own (`librechat`, a web-editor stack, not Git), not a
 service of this repo, and it runs on the **Mac mini** (environment 7, moved
 from the laptop on 2026-11-29; the laptop's stopped stack is the rollback):
-`api` publishes `:3080` and `admin-panel` `:3001` on 192.168.2.68, and
+`api` publishes `:3080` and `admin-panel` `:3001` on 192.168.1.63, and
 `nginx/conf.d/librechat.conf` only terminates TLS and proxies there, like
 DarkAngel. It is off `infra-net`; its `librechat.yaml` and the Infra CA are
 inline compose `configs:` (a remote stack mounts nothing from a checkout), its
 secrets are the stack env, read through `env_file: stack.env`, and it reaches
 Ollama by LAN address and EA/Keycloak by name via `extra_hosts` to
-192.168.2.10. Its logs are not in Loki (Alloy reads only this host's Docker);
+192.168.1.252. Its logs are not in Loki (Alloy reads only this host's Docker);
 its cAdvisor metrics come from `colima-mini`. Heaven, the backup appliance
 (`heaven.infra.famillelallier.net`), is another such outside stack
 (github.com/nicolaslallier/Heaven): its `heaven-web` container serves the
@@ -570,17 +570,17 @@ metrics port no longer publishes (nginx owns `${LAN_IP}:9090`). Keycloak trusts
 `X-Forwarded-*` from `172.16.0.0/12` (nginx now arrives from the Docker
 network). **This is what runs (checked in production on 2026-11-29): NGINX,
 PostgreSQL, Keycloak, SeaweedFS, OpenBao and Portainer are on the laptop,
-192.168.2.10. The Mac mini is 192.168.2.68 (environment 7) and runs app stacks
+192.168.1.252. The Mac mini is 192.168.1.63 (environment 7) and runs app stacks
 (EA, DarkAngel) and the `colima-mini` exporters, none of the shared services;
 no shared service answers on 192.168.2.67, the address older notes give.** Sections titled "... on the Mac mini" below
 are the history of a move that was undone; where they disagree, this layout
 wins. Not done by this change, owner steps: copy `infra_pgdata`,
 `infra_pgadmin-data`, `infra_s3-data`, `infra_rabbitmq-data`, `infra_ntfy-data`,
 `infra_dns-*` and the grafana volumes from the mini to the laptop's Docker
-before `make up`; `DNS_IP` is now the laptop itself (192.168.2.10): point the router's DNS at it; the laptop's
+before `make up`; `DNS_IP` is now the laptop itself (192.168.1.252): point the router's DNS at it; the laptop's
 Docker VM (~7.7 GiB) must hold postgres, SeaweedFS, RabbitMQ, Keycloak and
 Grafana on top of what it runs; DarkAngel (Mac mini) and dev (Mac Studio) that reach
-`data.famillelallier.net` or `192.168.2.68` must be repointed (the Technitium
+`data.famillelallier.net` or `192.168.1.63` must be repointed (the Technitium
 record to the laptop).
 
 ### Portainer-managed stack
@@ -599,7 +599,7 @@ DNS), `openbao` (`docker-compose.openbao.yml`: the vault every `make up`
 reads first), `postgres` (`docker-compose.postgres.yml`: postgres, pgadmin,
 postgres-exporter, on the laptop like every row but the remote ones (see
 "Single-host layout"); the provisioning scripts reach it from a one-shot container, `scripts/lib/pg.sh`), `data` (`docker-compose.data.yml`: s3, s3-admin,
-rabbitmq, ntfy, on the laptop; LAN clients reach S3 on `192.168.2.10:8333`, and
+rabbitmq, ntfy, on the laptop; LAN clients reach S3 on `192.168.1.252:8333`, and
 by the name `data.famillelallier.net` (and `s3.famillelallier.net`),
 one Primary zone each in Technitium, not records in the famillelallier.net Forwarder zone, whose AAAA misses would come back NXDOMAIN and break musl clients (nginx and Prometheus get `dns: DNS_IP` for that),
 so moving the stack is one record, never s3-admin, the filer or the master; its config files are
@@ -745,7 +745,7 @@ services, images, networks, volumes, published ports — at
 `https://inventaire.infra.famillelallier.net/v1/inventory`, behind a bearer
 token. Its reader is EA's `decouvrir-homelab` flow (EA pipelines worker, on
 the Mac mini, which reaches this vhost over the LAN with `extra_hosts` to
-192.168.2.10); the contract is EA's `plan-vague4.md` § 1.6, `version: 1`.
+192.168.1.252); the contract is EA's `plan-vague4.md` § 1.6, `version: 1`.
 
 **It amends the rule "the Portainer key reaches no container"** — decided on
 2026-11-29 (EA vague 4, open point 1, variant A). The reason: Portainer CE
@@ -806,7 +806,7 @@ deploy read `infra/ea`, never `infra/homelab-inventory`.
 
 Operating it (after a merge: the image is built from GitHub main). From the
 Mac's checkout (at `origin/main`, with `.openbao.env`, **no `.env` needed**:
-make sets `DOCKER_HOST=ssh://this@192.168.2.10` and `PORTAINER_INFRA_DIR`, so
+make sets `DOCKER_HOST=ssh://this@192.168.1.252` and `PORTAINER_INFRA_DIR`, so
 both targets act on the laptop's daemon and checkout) or from the laptop's WSL
 checkout, the same three commands. `inventory-up` runs neither `check-env`,
 `check-docker` nor `net` (they need the checkout's `.env` and guard whole-stack
@@ -1060,11 +1060,11 @@ default is 10 minutes, which silently drops idle Postgres connections
 
 ### DarkAngel: runs on the Mac mini
 
-DarkAngel now runs on the Mac mini (Portainer environment 7, 192.168.2.68)
+DarkAngel now runs on the Mac mini (Portainer environment 7, 192.168.1.63)
 with its own nginx on :8088. `nginx/conf.d/darkangel.conf` only terminates TLS and proxies there.
 From this stack it uses Postgres (`${LAN_IP}:5432`, stream.d/postgres.conf)
 and Prometheus' query API (`${LAN_IP}:8480`, conf.d/darkangel-lan.conf,
-everything else 404); Keycloak and S3 run on the laptop (192.168.2.10), with this stack.
+everything else 404); Keycloak and S3 run on the laptop (192.168.1.252), with this stack.
 The vhost is versioned in DarkAngel's repo too, as
 `deploy/nginx/darkangel.conf`; keep the two in sync.
 
@@ -1252,8 +1252,8 @@ ntfy (tar of its volume) into the external volume `infra-backups`
 `BACKUP_KEEP` (3) of each are kept. Heaven is to snapshot that volume (not wired
 yet); this flow only leaves consistent files there.
 
-The volume can live on an SMB share on mac-infra (192.168.2.35, external
-disk `/Volumes/Data`). Set `BACKUPS_SMB_SHARE` (`//192.168.2.35/infra-backups`),
+The volume can live on an SMB share on mac-infra (192.168.1.142, external
+disk `/Volumes/Data`). Set `BACKUPS_SMB_SHARE` (`//192.168.1.142/infra-backups`),
 `BACKUPS_SMB_USER` and `BACKUPS_SMB_PASSWORD` (a secret) **in the vault**
 (`infra/env`), not in `.env`: every `make up` re-renders `.env` from the vault
 and blanks hand edits. E.g. `make vault-cli args="kv patch -mount=infra env
@@ -1303,7 +1303,7 @@ postgres dump holds every app's data, so nothing is world-readable.
   encrypted with the seal key, so back up `openbao/seal.key` separately.
 - **DNS** (Technitium, on another host) is fetched over HTTP: `GET
   /api/settings/backup` at `BACKUP_DNS_ADDR` (default
-  `http://192.168.2.10:5380`, `DNS_IP`) into `dns/dns-<stamp>.zip`
+  `http://192.168.1.252:5380`, `DNS_IP`) into `dns/dns-<stamp>.zip`
   (zones, settings, accounts; no stats or query logs). Technitium answers
   errors with HTTP 200 and JSON, so anything that is not a zip fails the
   target. The token is the Secret block `dns-backup-token`. It travels in
@@ -1342,7 +1342,7 @@ session (`dev/session.compose.yml`, stack `dev-<name>`, image
 and the plumbing in `docker-compose.dev.yml` (Portainer stack `dev`,
 `make dev-up`): `dev-egress` (squid) and `dev-gateway` (sshd). All of it runs
 on the Mac Studio (Portainer environment 6, Colima VM `192.168.2.66`, arm64),
-off `infra-net`: nginx on 192.168.2.10 passes `${LAN_IP}:2222` to
+off `infra-net`: nginx on 192.168.1.252 passes `${LAN_IP}:2222` to
 `DEV_SSH_IP:2222`, and the proxy reaches s3 as `s3.famillelallier.net:8333`
 (squid's `dns_defnames` + the proxy's `dns_search`; a DNS record that follows
 the data stack, so no host is named here -- not `append_domain`, which

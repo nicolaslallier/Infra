@@ -56,7 +56,7 @@
   "title": "Colima VMs",
   "uid": "colima-vms",
   "version": 2,
-  "description": "The Colima VMs on the Mac Studio (colima-studio, 192.168.2.66), the Mac mini (colima-mini, 192.168.2.68) and the MacBook (colima-macbook, 192.168.2.40): node-exporter (:9110) and cadvisor (:9338) inside each VM (docker-compose.colima.yml).",
+  "description": "The Colima VMs on the Mac Studio (colima-studio, 192.168.2.66), the Mac mini (colima-mini, 192.168.1.63) and the MacBook (colima-macbook, 192.168.1.130): node-exporter (:9110) and cadvisor (:9338) inside each VM (docker-compose.colima.yml).",
   "panels": [
     {
       "type": "row",

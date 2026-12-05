@@ -110,7 +110,7 @@ def test_repo_files_are_consistent():
 # Models of the Portail's LiteLLM key (created by hand, see README "Portail (AI repo)").
 PORTAIL_MODELS = ("qwen3.8:27b-mlx", "qwen3.6:35b-a3b", "gemma4:26b-a4b-it-qat")
 # The two Macs every local chat model is balanced between.
-MACS = {"http://192.168.2.40:11434", "http://ollama-proxy:11434"}
+MACS = {"http://192.168.1.130:11434", "http://ollama-proxy:11434"}
 
 
 def test_portail_models_fit_portail_budget():

@@ -11,7 +11,7 @@ model_list:
   # Local models, load-balanced between the two Macs: each alias has one
   # deployment per Mac, same weight, no `order`, so the router shuffles
   # requests between them (router_settings.routing_strategy). The
-  # MacBook by LAN address (192.168.2.40; .10's containers use the router's
+  # MacBook by LAN address (192.168.1.130; .10's containers use the router's
   # DNS), the Mac Studio through the stack's ollama-proxy (metrics).
   #   - Qwen 3.8 27B: dense, the best quality; dev sessions' Claude Code (the
   #     devbox CLI's [llm] model), Jarvis, most Portail agents.
@@ -33,7 +33,7 @@ model_list:
   - model_name: qwen3.8:27b-mlx
     litellm_params:
       model: ollama_chat/qwen3.8:27b-mlx
-      api_base: http://192.168.2.40:11434
+      api_base: http://192.168.1.130:11434
       timeout: 400
       num_retries: 0
     model_info:
@@ -53,7 +53,7 @@ model_list:
   - model_name: qwen3.6:35b-a3b
     litellm_params:
       model: ollama_chat/qwen3.6:35b-a3b
-      api_base: http://192.168.2.40:11434
+      api_base: http://192.168.1.130:11434
       timeout: 400
       num_retries: 0
     model_info:
@@ -73,7 +73,7 @@ model_list:
   - model_name: gemma4:26b-a4b-it-qat
     litellm_params:
       model: ollama_chat/gemma4:26b-a4b-it-qat
-      api_base: http://192.168.2.40:11434
+      api_base: http://192.168.1.130:11434
       timeout: 400
       num_retries: 0
     model_info:
@@ -99,7 +99,7 @@ model_list:
   - model_name: mlx-community/Qwen3.6-35B-A3B-4bit
     litellm_params:
       model: openai/mlx-community/Qwen3.6-35B-A3B-4bit
-      api_base: http://192.168.2.35:52415/v1
+      api_base: http://192.168.1.142:52415/v1
       api_key: "x"
       timeout: 400
       num_retries: 0
@@ -138,7 +138,7 @@ model_list:
       api_key: os.environ/OPENAI_API_KEY
 
   # Embeddings for the MCP semantic tool filter (litellm_settings below),
-  # index-vault and the RAG service: the Mac Studio only (192.168.2.35),
+  # index-vault and the RAG service: the Mac Studio only (192.168.1.142),
   # through the stack's ollama-proxy relay like the chat models. One
   # machine, no failover, and no cooldown (it would take the only deployment
   # out for 300 s after one failure). litellm-pgvector embeds its search
@@ -235,7 +235,7 @@ mcp_servers:
   # LAN IP over plain HTTP (port 8000), not over infra-net. The bearer is RAG_JETON (public-maison
   # visibility), copied into infra/env as RAG_MCP_TOKEN: rotate both together.
   rag:
-    url: http://192.168.2.40:8000/mcp
+    url: http://192.168.1.130:8000/mcp
     transport: http
     auth_type: bearer_token
     auth_value: os.environ/RAG_MCP_TOKEN

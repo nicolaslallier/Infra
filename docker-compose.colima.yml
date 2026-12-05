@@ -1,8 +1,8 @@
 # Exporters for the Colima VMs, so Grafana sees inside them (dashboard
 # colima.json, "Colima VMs"). One file, three Portainer stacks (stacks.conf):
 #   colima-studio   environment 6, the Mac Studio's VM, bridged (192.168.2.66)
-#   colima-mini     environment 7, the Mac mini's VM, shared    (192.168.2.68)
-#   colima-macbook  environment 8, the MacBook's VM, shared     (192.168.2.40)
+#   colima-mini     environment 7, the Mac mini's VM, shared    (192.168.1.63)
+#   colima-macbook  environment 8, the MacBook's VM, shared     (192.168.1.130)
 # No `name:` on purpose: each stack's project is its Portainer stack name.
 #
 # Each VM is a Linux guest, so this is the Linux node-exporter and cadvisor,

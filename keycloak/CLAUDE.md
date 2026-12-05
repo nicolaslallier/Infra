@@ -85,7 +85,7 @@ anyone who can resolve its hostname. The gate is the standard
 ## Portail: reuses the Jarvis gate
 
 `nginx/conf.d/portail.conf` (the AI repo's portal) auth_requests the same
-`oauth2-proxy` as Jarvis (`192.168.2.68:4180`, realm `jarvis`, client
+`oauth2-proxy` as Jarvis (`192.168.1.63:4180`, realm `jarvis`, client
 `jarvis`). No new client and no redirect URI: oauth2-proxy always sends the
 browser to its one `REDIRECT_URL` (Jarvis's callback), sets the session
 cookie on `.famillelallier.net`, and its `WHITELIST_DOMAINS` lets the `rd`

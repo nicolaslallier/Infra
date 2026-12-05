@@ -14,7 +14,7 @@
 # host.docker.internal stopped resolving inside the Prometheus container
 # (Docker DNS: NXDOMAIN) and up{job="windows"} went to 0; the LAN address
 # answers. Keep a DHCP reservation on it (ollama-proxy-laptop relies on it too).
-- targets: ["192.168.2.10:9182"]
+- targets: ["192.168.1.252:9182"]
   labels:
     hostname: laptop-dopbpc0j
 

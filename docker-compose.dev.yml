@@ -4,7 +4,7 @@
 # (dev/session.compose.yml, created by the devbox CLI). See CLAUDE.md
 # "Dev sessions".
 #
-# Nothing here is on infra-net (it lives on 192.168.2.10): nginx there reaches
+# Nothing here is on infra-net (it lives on 192.168.1.252): nginx there reaches
 # the gateway on DEV_SSH_IP:2222, the proxy reaches s3.famillelallier.net:8333.
 # No bind mounts: configs are baked into the images (`make dev-image` builds
 # them from GitHub), so the stack can deploy to a remote Portainer environment.
@@ -54,7 +54,7 @@ services:
       timeout: 5s
     volumes:
       - gateway-keys:/etc/ssh/keys
-    # nginx on 192.168.2.10 passes LAN_IP:2222 here (stream.d/devssh.conf).
+    # nginx on 192.168.1.252 passes LAN_IP:2222 here (stream.d/devssh.conf).
     # Bound to the Mac Studio VM's LAN address only, never 0.0.0.0.
     ports:
       - "${DEV_SSH_IP:?Set DEV_SSH_IP in .env}:2222:22"
