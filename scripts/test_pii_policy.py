@@ -107,7 +107,7 @@ def test_validate_rejects_local_model_not_on_ollama():
     assert has(errors(p=p, c=c), "vertex-thing"), errors(p=p, c=c)  # any non-Ollama provider, not just three
 
 
-EXO = "http://192.168.2.35:52415/v1"
+EXO = "http://192.168.1.142:52415/v1"
 
 
 def _with_openai(name, **params):
