@@ -74,7 +74,7 @@ class FakeRouter:
     def __init__(self, model_list):
         self.model_list = model_list
 
-    def get_model_list(self, model_name=None):
+    def get_model_list(self, model_name=None, team_id=None):
         return [m for m in self.model_list if m["model_name"] == model_name]
 
 
@@ -707,7 +707,6 @@ def test_a_local_alias_with_a_cloud_deployment_is_masked_like_cloud():
         refused(lambda: call(guard(), "nemotron-3-nano:4b", extra={"fallbacks": [{"nemotron-3-nano:4b": [LOCAL]}]}), 400)
         set_router(_config_model_list())
         call(guard(), "nemotron-3-nano:4b", extra={"fallbacks": [{"nemotron-3-nano:4b": [LOCAL]}]})  # all local: allowed
-        set_router(mixed)
         set_router([mixed[0]])
         assert text(guard(), LOCAL, "write a@b.co") == "write a@b.co"
         set_router(None)  # no router: fail closed
@@ -761,6 +760,35 @@ def test_other_endpoints_names_for_the_same_fields_are_scanned():
 def test_legacy_function_names_are_identifiers():
     refused(lambda: call(guard(), CLOUD, extra={"functions": [{"name": "Marie Tremblay", "parameters": {}}]}), 400)
     call(guard(), CLOUD, extra={"functions": [{"name": "get_x", "parameters": {}}]})
+
+
+def test_tool_definitions_are_checked():
+    ok_openai = {"type": "function", "function": {"name": "get_x", "description": "d", "parameters": {"type": "object", "properties": {"q": {"type": "string"}}}}}
+    ok_anthropic = {"name": "get_x", "description": "d", "input_schema": {"type": "object", "properties": {}}}
+    out = call(guard(), CLOUD, extra={"tools": [copy.deepcopy(ok_openai), copy.deepcopy(ok_anthropic)]})["tools"]
+    assert out == [ok_openai, ok_anthropic]
+    bad = copy.deepcopy(ok_openai)
+    bad["function"]["name"] = "Marie Tremblay"
+    refused(lambda: call(guard(), CLOUD, extra={"tools": [bad]}), 400)
+    refused(lambda: call(guard(), CLOUD, extra={"tools": [{**ok_anthropic, "name": "a@b.co"}]}), 400)
+    refused(lambda: call(guard(), CLOUD, extra={"tools": ["x"]}), 400)
+    refused(lambda: call(guard(), CLOUD, extra={"functions": ["x"]}), 400)
+    refused(lambda: call(guard(), CLOUD, extra={"tools": {"a": 1}}), 400)
+    refused(lambda: call(guard(), CLOUD, extra={"tools": [{**ok_anthropic, "x-note": "a@b.co"}]}), 400)
+    refused(lambda: call(guard(), CLOUD, extra={"tools": [{**ok_anthropic, "meta": {"k": ["a@b.co"]}}]}), 400)
+    refused(lambda: call(guard(), CLOUD, extra={"tools": [{"type": "function", "function": {**ok_openai["function"], "extra": "a@b.co"}}]}), 400)
+    # an MCP tool through LiteLLM's gateway still passes
+    call(guard(), CLOUD, extra={"tools": [{"type": "mcp", "server_label": "l", "server_url": "litellm_proxy"}]})
+
+
+def test_schema_vocabulary_is_not_sent_to_the_analyzer():
+    schema = {"type": "object", "properties": {}, "additionalProperties": False, "anyOf": [{"type": "boolean"}, {"type": ["string", "null"], "minLength": 1}]}
+    before = STUB.calls
+    call(guard(), CLOUD, extra={"response_format": {"type": "object", "properties": {"type": "string"}, "items": copy.deepcopy(schema)}})
+    call(guard(), CLOUD, extra={"tools": [{"type": "function", "function": {"parameters": copy.deepcopy(schema)}}]})
+    assert STUB.calls == before, STUB.calls - before
+    call(guard(), CLOUD, extra={"response_format": {"type": "object", "properties": {"nom": {"type": "string"}}}})
+    assert STUB.calls > before  # a property name is still scanned
 
 
 def test_gate_exists_at_import_without_the_policy_file():

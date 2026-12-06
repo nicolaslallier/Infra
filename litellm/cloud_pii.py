@@ -96,6 +96,17 @@ def _strict_leaves(node: Any, slots: list) -> None:
             _strict_leaves(v, slots)
 
 
+# JSON-Schema's own closed vocabulary: skipped (as keys, and `type` values) so a large tool schema is
+# not hundreds of analyzer calls. Property names and every other value are still scanned.
+SCHEMA_KEYWORDS = frozenset({
+    "type", "properties", "required", "items", "enum", "additionalProperties", "$schema", "$ref", "$defs",
+    "definitions", "anyOf", "oneOf", "allOf", "not", "const", "default", "examples", "title", "description",
+    "format", "pattern", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength",
+    "minItems", "maxItems", "uniqueItems", "minProperties", "maxProperties", "multipleOf", "nullable",
+})
+SCHEMA_TYPES = frozenset({"object", "string", "number", "integer", "boolean", "array", "null"})
+
+
 def _schema_strings(obj: Any, slots: list, skip_description: bool = False) -> None:
     """A JSON schema reaches the provider (and the model) whole, and any keyword may carry text
     (`pattern`, `$comment`, `x-...`, `format`...), so no keyword list is trusted: EVERY string of the
@@ -112,13 +123,53 @@ def _schema_strings(obj: Any, slots: list, skip_description: bool = False) -> No
     if not isinstance(obj, dict):
         return
     for k, v in list(obj.items()):
-        if isinstance(k, str):
+        if isinstance(k, str) and k not in SCHEMA_KEYWORDS:
             slots.append((obj, k, KEY))
+        if k == "type" and (v in SCHEMA_TYPES if isinstance(v, str) else
+                            isinstance(v, list) and all(isinstance(x, str) and x in SCHEMA_TYPES for x in v)):
+            continue
         if isinstance(v, str):
             if not (k == "description" and skip_description):
                 slots.append((obj, k, True))
         else:
             _schema_strings(v, slots, skip_description)
+
+
+TOOL_KNOWN = {"name", "description", "parameters", "input_schema", "type", "function", "cache_control"}
+FUNCTION_KNOWN = {"name", "description", "parameters", "input_schema"}
+
+
+def _strict_unknown(node: dict, known: set, slots: list) -> None:
+    """Whatever a definition carries beyond the fields we know: every key and string, strict."""
+    for k, v in list(node.items()):
+        if k in known:
+            continue
+        slots.append((node, k, KEY))
+        if isinstance(v, str):
+            slots.append((node, k, True))
+        else:
+            _strict_leaves(v, slots)
+
+
+def _tool_defs(tools: Any, slots: list, what: str) -> None:
+    """Tool (or legacy function) definitions are sent to the provider: a non-list or non-dict entry is
+    refused, a name must be an identifier, and any field we do not know is scanned strictly."""
+    if tools is None:
+        return
+    if not isinstance(tools, list):
+        raise _refuse(f"{what} must be a list")
+    for t in tools:
+        if not isinstance(t, dict):
+            raise _refuse(f"a {what} entry cannot be scanned")
+        _ident(t, "name", TOOL_NAME, "a tool name")
+        _check_cache_control(t)
+        fn = t.get("function")
+        if fn is not None:
+            if not isinstance(fn, dict):
+                raise _refuse(f"a {what} entry's function cannot be scanned")
+            _ident(fn, "name", TOOL_NAME, "a tool name")
+            _strict_unknown(fn, FUNCTION_KNOWN, slots)
+        _strict_unknown(t, TOOL_KNOWN, slots)
 
 
 def _tool_schemas(tools: Any, slots: list) -> None:
@@ -246,11 +297,8 @@ def _slots(data: dict) -> list:
     _descriptions(data.get("tools"), slots)
     _descriptions(data.get("functions"), slots)  # legacy `functions`: sent to the provider too
     fns = data.get("functions")
-    if fns is not None and not isinstance(fns, list):
-        raise _refuse("functions must be a list")
-    for f in fns or []:
-        if isinstance(f, dict):
-            _ident(f, "name", TOOL_NAME, "a function name")
+    _tool_defs(data.get("tools"), slots, "tools")
+    _tool_defs(fns, slots, "functions")
     _tool_schemas(data.get("tools"), slots)
     _tool_schemas(fns, slots)
     for field in ("response_format", "text", "output_format", "output_config"):  # structured-output schemas
