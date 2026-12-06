@@ -2,6 +2,12 @@
   "realm": "nurse",
   "enabled": true,
   "sslRequired": "external",
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 10,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 900,
+  "maxDeltaTimeSeconds": 43200,
   "roles": {
     "realm": [
       { "name": "nurse", "description": "Exam-taking nurse" },

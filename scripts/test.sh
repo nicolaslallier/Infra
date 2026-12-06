@@ -97,6 +97,12 @@ if out="$(python3 scripts/test_portail_vhost.py 2>&1)"; then
 else
 	fail "scripts/test_portail_vhost.py" "$out"
 fi
+echo "== security guards (compose exposure, vhosts, squid, policies, workflows)"
+if out="$(uv run -q --no-project --with pyyaml python scripts/test_security_guards.py 2>&1)"; then
+	pass "scripts/test_security_guards.py"
+else
+	fail "scripts/test_security_guards.py" "$out"
+fi
 echo "== vault indexer (chunking, diff, exclusions, COPY escaping)"
 if out="$(python3 scripts/test_index_vault.py 2>&1)"; then
 	pass "scripts/test_index_vault.py"
@@ -224,6 +230,53 @@ if [ "$code" -ne 0 ] && grep -qF 'is composite' <<<"$out" && ! grep -q '^add-rol
 	pass "keycloak-ea-approver: composite role refused before any grant"
 else fail "keycloak-ea-approver: composite role refused" "exit $code: $out"; fi
 rm -rf "${ka:?}"
+
+echo "== keycloak-harden.sh (fake kcadm, nothing reaches Keycloak)"
+kh="$(mktemp -d "$cache/kh.XXXXXX")"
+mkdir "$kh/scripts" "$kh/bin" "$kh/state"
+cp scripts/keycloak-harden.sh "$kh/scripts/"
+printf 'KEYCLOAK_ADMIN=admin\nKEYCLOAK_ADMIN_PASSWORD=x\n' >"$kh/.env"
+cat >"$kh/bin/docker" <<'FAKE'
+#!/usr/bin/env bash
+# `docker exec -i <c> kcadm.sh ...`: records the kcadm call; $ST/absent and
+# $ST/broken list realms that do not exist / whose update fails.
+shift 4
+printf '%s\n' "$*" >>"$ST/log"
+case "$1 $2" in
+  "config credentials") ;;
+  "get realms/"*)
+    r="${2#realms/}"
+    if grep -qx "$r" "$ST/absent" 2>/dev/null; then echo "Resource not found for url: $r" >&2; exit 1; fi
+    if grep -qx "$r" "$ST/down" 2>/dev/null; then echo "Connection refused" >&2; exit 1; fi ;;
+  "update realms/"*)
+    r="${2#realms/}"
+    if grep -qx "$r" "$ST/broken" 2>/dev/null; then echo "boom" >&2; exit 1; fi ;;
+  *) echo "fake kcadm: unexpected $*" >&2; exit 1 ;;
+esac
+FAKE
+chmod +x "$kh/bin/docker"
+khr() { ST="$kh/state" PATH="$kh/bin:$PATH" bash "$kh/scripts/keycloak-harden.sh" 2>&1; }
+out="$(khr)"; code=$?
+ok=1
+for r in master infra jarvis ea nurse; do
+	grep -qF "update realms/$r -s bruteForceProtected=true -s failureFactor=10 -s permanentLockout=false -s waitIncrementSeconds=60 -s maxFailureWaitSeconds=900 -s maxDeltaTimeSeconds=43200" "$kh/state/log" || ok=0
+done
+if [ "$code" = 0 ] && [ "$ok" = 1 ]; then
+	pass "keycloak-harden: updates the five realms with the lockout policy"
+else fail "keycloak-harden: updates the five realms" "exit $code: $out"$'\n'"$(cat "$kh/state/log")"; fi
+echo nurse >"$kh/state/absent"; : >"$kh/state/log"; out="$(khr)"; code=$?
+if [ "$code" = 0 ] && grep -qF 'skipped nurse (absent)' <<<"$out" && ! grep -q '^update realms/nurse' "$kh/state/log"; then
+	pass "keycloak-harden: an absent realm is skipped with a warning"
+else fail "keycloak-harden: an absent realm is skipped" "exit $code: $out"; fi
+echo ea >"$kh/state/broken"; : >"$kh/state/log"; out="$(khr)"; code=$?
+if [ "$code" -ne 0 ] && grep -qF 'update of realm ea failed' <<<"$out" && grep -q '^update realms/jarvis' "$kh/state/log"; then
+	pass "keycloak-harden: a failed update names the realm, exits non-zero, goes on"
+else fail "keycloak-harden: a failed update" "exit $code: $out"; fi
+rm -f "$kh/state/broken"; echo infra >"$kh/state/down"; : >"$kh/state/log"; out="$(khr)"; code=$?
+if [ "$code" -ne 0 ] && grep -qF 'could not read realm infra' <<<"$out" && ! grep -qF 'skipped infra' <<<"$out" && grep -q '^update realms/jarvis' "$kh/state/log"; then
+	pass "keycloak-harden: a get failing for another reason is an error, not a skip"
+else fail "keycloak-harden: a non-not-found get failure" "exit $code: $out"; fi
+rm -rf "${kh:?}"
 
 if [ "${TEST_ONLY:-}" != "unit" ]; then
 	# Under $HOME, not $TMPDIR: the checks bind-mount this path and the daemon

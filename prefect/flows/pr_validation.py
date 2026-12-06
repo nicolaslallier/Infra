@@ -62,9 +62,11 @@ COMMENT_MARKER = "<!-- infra-pr-validation -->"
 # IMG_NGINX and IMG_PROMETHEUS mirror the pins in docker-compose.yml (nginx) and docker-compose.monitoring.yml (prometheus): a check that
 # stops matching the image the stack deploys is worse than none. Bump them
 # together with the compose file -- Renovate does not touch this file. The
-# rest are throwaway tooling containers and follow their tag.
+# rest are throwaway tooling containers and follow their tag, except
+# shellcheck: a new release adds rules (0.12.0's SC2337 failed every PR on
+# untouched scripts), so it is pinned and moved on purpose.
 IMG_GIT = "alpine/git:latest"
-IMG_SHELLCHECK = "koalaman/shellcheck-alpine:stable"
+IMG_SHELLCHECK = "koalaman/shellcheck-alpine:v0.11.0@sha256:9955be09ea7f0dbf7ae942ac1f2094355bb30d96fffba0ec09f5432207544002"
 IMG_DOCKER_CLI = "docker:28-cli"
 IMG_NGINX = "nginx:1.31.5-alpine-otel@sha256:bae73de6d7d335de5fd156db9e53db5cfa3b74164aa350ebb1a36853ae197b5b"
 # Runs the PR's own scripts (see _sandbox_kwargs): bash, openssl and coreutils, and it is
@@ -226,6 +228,58 @@ def _adopt_generated(workspace: str, logs: str) -> str:
     return head
 
 
+def _check_kwargs() -> dict[str, Any]:
+    """Hardening shared by the container-run checks (nginx -t, promtool...):
+    they read the PR's files, so they get no network, no capabilities, a
+    read-only root and an unprivileged user."""
+    return {
+        "network_mode": "none",
+        "cap_drop": ["ALL"],
+        "security_opt": ["no-new-privileges"],
+        "read_only": True,
+        "tmpfs": {
+            "/tmp": "size=16m,mode=1777",
+            "/var/cache/nginx": "size=16m,mode=1777",
+            "/var/run": "size=1m,mode=1777",
+            "/var/log/nginx": "size=4m,mode=1777",
+        },
+        "user": "65534:65534",
+        "mem_limit": "512m",
+        "pids_limit": 256,
+    }
+
+
+def _refuse_symlinks(workspace: str) -> str | None:
+    """First path (relative) in the clone that is a symlink, else None.
+
+    The checks bind-mount subpaths of the clone, and the daemon resolves a
+    committed link against the host, so a link could expose host files in a
+    check's output (posted on the PR). Any link anywhere refuses the run.
+    """
+    for root, dirs, files in os.walk(workspace, followlinks=False):
+        for name in sorted(dirs + files):
+            path = os.path.join(root, name)
+            if os.path.islink(path):
+                return os.path.relpath(path, workspace)
+    return None
+
+
+def _make_world_readable(workspace: str) -> None:
+    """The checks run as uid 65534 but the flow (root) extracted the generated
+    files, some 0600 (certs/infra.key, seal.key). The workspace holds only
+    throwaway fake secrets, so open it up. Never follows links."""
+    for root, dirs, files in os.walk(workspace, followlinks=False):
+        for name in dirs:
+            path = os.path.join(root, name)
+            if not os.path.islink(path):
+                os.chmod(path, os.stat(path).st_mode | 0o755)
+        for name in files:
+            path = os.path.join(root, name)
+            if not os.path.islink(path):
+                os.chmod(path, os.stat(path).st_mode | 0o444)
+    os.chmod(workspace, os.stat(workspace).st_mode | 0o755)
+
+
 def _checks(workspace: str) -> list[dict[str, Any]]:
     """The container-run checks, as data.
 
@@ -380,6 +434,10 @@ def _run_all(workspace: str) -> list[dict[str, Any]]:
     """
     results: list[dict[str, Any]] = []
 
+    link = _refuse_symlinks(workspace)
+    if link is not None:
+        return [{"name": "symlinks", "code": 1, "output": f"symlink not allowed in a PR: {link}"}]
+
     # Throwaway .env / seal key / certs, from the PR's own copy of the
     # script -- so a PR that breaks it fails right here. It runs on a copy of
     # the clone inside the sandbox; only what it generated comes back.
@@ -401,6 +459,12 @@ def _run_all(workspace: str) -> list[dict[str, Any]]:
     if code != 0:
         return results
 
+    # The sandbox controls the tar adopted above: look for links again.
+    link = _refuse_symlinks(workspace)
+    if link is not None:
+        return [{"name": "symlinks", "code": 1, "output": f"symlink not allowed in a PR: {link}"}]
+    _make_world_readable(workspace)
+
     for name, fn in (
         ("check-env", _check_env_script),
         ("json/yaml", _check_json_yaml),
@@ -418,6 +482,7 @@ def _run_all(workspace: str) -> list[dict[str, Any]]:
             volumes=check["volumes"],
             working_dir=check.get("working_dir"),
             entrypoint=check.get("entrypoint"),
+            **_check_kwargs(),
         )
         results.append({"name": check["name"], "code": code, "output": out})
 
@@ -439,7 +504,6 @@ def list_open_prs(repo: str) -> list[dict[str, Any]]:
             "title": pr["title"],
             "head_sha": pr["head"]["sha"],
             "head_ref": pr["head"]["ref"],
-            "clone_url": pr["head"]["repo"]["clone_url"] if pr["head"]["repo"] else None,
         }
         for pr in prs
         if not pr.get("draft")
@@ -461,21 +525,25 @@ def run_checks(pr: dict[str, Any]) -> dict[str, Any]:
         # The clone runs in a container like every check -- as this process's
         # uid, or the checkout lands owned by someone else and the steps below
         # cannot write .env into it.
+        # The PR's own ref, not its branch name: for a fork, `--branch <ref>`
+        # on the base repo would clone an unrelated (or no) branch.
         clone_url = f"https://x-access-token:{token}@github.com/{pr['repo']}.git"
+        script = (
+            "git init -q /work && "
+            f"git -C /work fetch -q --depth 1 \"$0\" refs/pull/{int(pr['number'])}/head && "
+            "git -C /work checkout -q FETCH_HEAD && "
+            "git -C /work rev-parse HEAD"
+        )
         code, out = _docker_run(
             image=IMG_GIT,
-            command=[
-                "clone",
-                "--depth",
-                "1",
-                "--branch",
-                pr["head_ref"],
-                clone_url,
-                "/work",
-            ],
+            entrypoint="sh",
+            command=["-c", script, clone_url],
             volumes={workspace: {"bind": "/work", "mode": "rw"}},
             user=f"{os.getuid()}:{os.getgid()}",
         )
+        # relies on rev-parse being the last line of output
+        if code == 0 and out.strip().splitlines()[-1:] != [pr["head_sha"]]:
+            code, out = 1, f"fetched head does not match {pr['head_sha']}:\n{out}"
         if code != 0:
             # Never let a token reach a task log or a PR comment.
             out = out.replace(token, "***")

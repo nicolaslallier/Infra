@@ -22,6 +22,16 @@ def _is_local(params: dict) -> bool:
     return model.startswith("openai/") and params.get("api_base") in LOCAL_OPENAI_BASES
 
 
+def deployments_all_local(model: str, deployments: list[dict] | None) -> bool:
+    """True when the router has deployments for `model` and every one is local (`_is_local`).
+    An alias listed in local_models is only local if no deployment behind it (a UI-added one
+    included) reaches a cloud provider; none at all is not proof of anything."""
+    if not deployments:
+        return False
+    return all(isinstance(d, dict) and isinstance(d.get("litellm_params"), dict) and _is_local(d["litellm_params"])
+               for d in deployments)
+
+
 @dataclass(frozen=True)
 class Decision:
     mask: bool

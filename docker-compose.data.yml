@@ -57,8 +57,9 @@ services:
       - source: seaweedfs-iam
         target: /etc/seaweedfs/iam.json.tmpl
     ports:
-      - "8333:8333" # S3 + STS (every request signed)
-      - "9324:9324" # metrics, for Prometheus on the homelab
+      # S3 + STS (every request signed), on the LAN address only; metrics (:9324)
+      # stay on infra-net for Prometheus.
+      - "${LAN_IP:?Set LAN_IP in .env}:8333:8333"
     networks:
       - infra-net
     healthcheck:
@@ -110,9 +111,6 @@ services:
       # is what actually enables them on boot).
       - source: rabbitmq-plugins
         target: /etc/rabbitmq/enabled_plugins
-    ports:
-      - "15672:15672" # management UI, behind the homelab NGINX
-      - "15692:15692" # metrics, for Prometheus on the homelab
     networks:
       - infra-net
     healthcheck:
@@ -128,7 +126,7 @@ services:
     # Push notifications. Config is inlined (configs: ntfy-server, at the
     # bottom). Auth is deny-all; one user + token per
     # app via `make ntfy-provision`. Apps use http://ntfy; phones and
-    # browsers go through the homelab NGINX (ntfy.conf), which reaches :8090.
+    # browsers go through the homelab NGINX (ntfy.conf), which proxies to ntfy:80.
     # Tag *and* digest (the manifest-list digest the registry returns).
     image: binwiederhier/ntfy:v2.29.0@sha256:4c599cf0818965782f93f652bd843e92714992e84d6b88ad17713dc0951cda1f
     restart: unless-stopped
@@ -139,8 +137,6 @@ services:
     configs:
       - source: ntfy-server
         target: /etc/ntfy/server.yml
-    ports:
-      - "8090:80"   # API, behind the homelab NGINX (deny-all auth)
     networks:
       infra-net:
         aliases:

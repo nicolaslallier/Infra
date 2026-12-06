@@ -81,6 +81,49 @@ def test_cache_ping_is_get_only_and_the_rest_of_cache_stays_closed():
     assert re.search(r"location\s+~\*\s+\^/cache\(/\|\$\)\s*\{\s*return 403;", CONF)
 
 
+def locations():
+    """[(kind, pattern, body)] in file order; kind is '=', '~', '~*' or 'prefix'."""
+    out = []
+    for m in re.finditer(r"location\s+(=|~\*|~|\^~)?\s*(\S+)\s*\{(.*?)\n    \}", CONF, re.S):
+        out.append((m.group(1) or "prefix", m.group(2), m.group(3)))
+    return out
+
+
+def match(path):
+    """The location nginx picks: exact, ^~ prefix, first regex in file order, else longest prefix."""
+    locs = locations()
+    for k, p, b in locs:
+        if k == "=" and p == path:
+            return k, p, b
+    pre = [(k, p, b) for k, p, b in locs if k in ("prefix", "^~") and path.startswith(p)]
+    best = max(pre, key=lambda x: len(x[1]), default=None)
+    if best and best[0] == "^~":
+        return best
+    for k, p, b in locs:
+        if k == "~" and re.search(p, path):
+            return k, p, b
+        if k == "~*" and re.search(p, path, re.I):
+            return k, p, b
+    return best
+
+
+def test_provider_passthroughs_and_native_gemini_are_403():
+    for path in ("/models/gemini-pro:generateContent", "/models/x:streamGenerateContent",
+                 "/openai_passthrough/v1/chat", "/vllm/x", "/azure_ai/x", "/eu.assemblyai/x",
+                 "/openrouter/x", "/watsonx/x", "/milvus/x", "/nvidia_nim/x", "/fal_ai/x",
+                 "/gigachat/x", "/cursor/x", "/V1BETA/x", "/v1beta/models/x", "/Gemini/x"):
+        assert "return 403" in match(path)[2], path
+
+
+def test_allowed_routes_still_reach_litellm():
+    for path in ("/v1/chat/completions", "/v1/messages", "/v1/models", "/models", "/v1/embeddings",
+                 "/ui", "/key/generate", "/models/qwen3.8:27b-mlx", "/cache/ping", "/v1/a2a/agent-test/message/send",
+                 "/v1/a2a/agent-musique/message/send", "/mcp", "/v1/memory"):
+        assert "proxy_pass" in match(path)[2], path
+    for path in ("/cache/flushall", "/v1/skills", "/a2a/x", "/v1/a2a/other/message/send"):
+        assert "return 403" in match(path)[2], path
+
+
 if __name__ == "__main__":
     failed = 0
     for name, fn in sorted(globals().items()):
