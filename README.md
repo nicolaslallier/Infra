@@ -1625,6 +1625,13 @@ make dev-up                         # stack `dev` (egress proxy + SSH gateway) o
 Nothing else: `devbox create` makes the `devbox` bucket and each session's
 S3 identity itself.
 
+LiteLLM from a session goes through its own nginx listener, `:4443`, not the
+shared `:443` (owner steps after merging this change): set `llm.base_url` to
+`https://litellm.infra.famillelallier.net:4443` in each devbox `config.toml`;
+let inbound TCP 4443 through the deploy host's firewall (the Windows laptop
+running Docker Desktop) for the LAN; `make dev-up` for the new squid rules; then
+rerun `scripts/dev-isolation-check.sh <name>`.
+
 Once, on each Mac/PC: `cargo install --path dev/cli`, then write
 `config.toml` in the OS config dir (`devbox` names the path in its error
 when it is missing; macOS: `~/Library/Application Support/net.famillelallier.devbox/`,

@@ -1392,6 +1392,13 @@ the CLI tests and the image/state checks on the local daemon.
   (`x.github.com`) would pass the list. `scripts/dev-isolation-check.sh <name>`
   asserts all of it against a running session, DNS leak included (it reads
   squid's ipcache through the cache manager, allowed from localhost only).
+  The LLM gateway is reached on its **own listener, `:4443`** (`listen 4443 ssl`
+  in `conf.d/litellm.conf`, the only server on that port; published on
+  `${LAN_IP}:4443`), and squid allows `CONNECT litellm...:4443` only: it checks
+  the CONNECT name, not the Host/SNI inside the tunnel, so on the shared `:443`
+  a session could reach every vhost. `:443` for that name falls to
+  `deny !allowed`. A session's `llm.base_url` is
+  `https://litellm.infra.famillelallier.net:4443`.
 - **Sessions share `dev-net`**, so one session can reach ports another
   listens on (a dev server, a debugger). Not an anti-goal; per-session
   networks would need the CLI to attach the proxy and gateway to each.

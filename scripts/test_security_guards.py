@@ -124,6 +124,43 @@ def test_jarvis_redirect_whitelist():
     assert set(v.split(",")) == {"jarvis.famillelallier.net", "jarvis.infra.famillelallier.net"}, v
 
 
+def _server_blocks(conf):
+    text = _active(conf)
+    for m in re.finditer(r"^server\s*\{", text, re.M):
+        j = m.end() - 1
+        depth = 0
+        for k in range(j, len(text)):
+            depth += {"{": 1, "}": -1}.get(text[k], 0)
+            if depth == 0:
+                yield text[j:k + 1]
+                break
+
+
+def test_llm_listener_is_dedicated():
+    owners = []
+    for f in sorted(glob.glob(os.path.join(ROOT, "nginx/conf.d/*.conf"))):
+        for body in _server_blocks(open(f).read()):
+            if re.search(r"^\s*listen\s+(?:[\w.\[\]:]*:)?4443\b", body, re.M):
+                sn = re.search(r"^\s*server_name\s+([^;]+);", body, re.M)
+                owners.append((os.path.basename(f), sn.group(1).strip() if sn else None))
+    assert owners == [("litellm.conf", "litellm.infra.famillelallier.net")], owners
+    ports = compose_services()[("docker-compose.yml", "nginx")]["ports"]
+    assert "${LAN_IP:?Set LAN_IP in .env}:4443:4443" in ports, ports
+
+
+def test_squid_llm_rule():
+    conf = open(os.path.join(ROOT, "dev/egress/squid.conf")).read()
+    acls = {}
+    for m in re.finditer(r"^acl\s+(\S+)\s+port\s+(.+)$", conf, re.M):
+        acls[m.group(1)] = m.group(2).split()
+    rules = [l.split() for l in conf.splitlines() if l.startswith("http_access allow ") and "llm" in l.split()]
+    assert rules, "no llm allow rule"
+    for r in rules:
+        ports = [a for a in r if a in acls]
+        assert ports and all(acls[a] == ["4443"] for a in ports), r
+        assert "tls_port" not in r, r
+
+
 def main():
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     failed = []
