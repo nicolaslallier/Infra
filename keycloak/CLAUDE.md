@@ -170,6 +170,13 @@ composite one, and grants it to that user; idempotent. Without `user=` it
 lists the humans holding `ea-editor`. The import has no human user, so the
 grant itself never comes from this file.
 
+Every realm import file carries brute-force protection (10 failures within
+12 h, temporary lockout from 60 s up to 15 min, never permanent). The import
+does not update live realms: owner step, run `make keycloak-harden` once
+(`scripts/keycloak-harden.sh`, all of `master infra jarvis ea nurse`;
+idempotent; a realm absent from the server is skipped with a warning, a failed
+update is named and the exit status is non-zero).
+
 ## Infra: SeaweedFS admin gate, STS and Prefect (realm `infra`)
 
 `keycloak/realm-import/infra-realm.json` — the home for infra tooling SSO.

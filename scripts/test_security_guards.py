@@ -161,6 +161,16 @@ def test_squid_llm_rule():
         assert "tls_port" not in r, r
 
 
+def test_realms_have_brute_force_protection():
+    import glob, json
+    files = sorted(glob.glob(os.path.join(ROOT, "keycloak/realm-import/*.json")))
+    assert len(files) >= 4, files
+    for f in files:
+        r = json.load(open(f))
+        assert r.get("bruteForceProtected") is True, f
+        assert 5 <= r.get("failureFactor", 0) <= 10, f
+
+
 def main():
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     failed = []
