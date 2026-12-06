@@ -570,9 +570,8 @@ holds a Portainer key, and what bounds it). Once, in this order:
    laptop's WSL checkout:
 
    ```bash
-   # EA's deploy policy, now that the file is on main: compare with the live one, then write it.
-   scripts/vault-cli.sh policy read ea-deploy
-   scripts/vault-cli.sh policy write ea-deploy - < openbao/policies/ea-deploy.hcl
+   # EA's deploy policy: do NOT write it here. The file no longer grants infra/env, so
+   # writing it before EA's deploy reads infra/ea breaks EA deploys: follow "EA deploy token" below.
    make app-images      # no-op if CI already built infra-homelab-inventory:1
    make inventory-env   # .portainer-inventory.env, on the daemon's checkout
    make inventory-up    # starts homelab-inventory; Portainer is not restarted
@@ -588,9 +587,11 @@ holds a Portainer key, and what bounds it). Once, in this order:
 `ea-deploy` reads `infra/ea` only (the EA repo is public; `infra/env` holds every secret of
 the stack). Once, in this order (values from stdin, never on a command line):
 
-1. **Copy the three keys** from `infra/env` into `infra/ea` (`kv patch` keeps the other keys):
+1. **Copy the three keys** from `infra/env` into `infra/ea` (`kv patch` keeps the other keys;
+   `infra/ea` must already exist, `kv patch` fails on a missing secret; `pipefail` stops at the first error):
 
    ```bash
+   set -o pipefail
    for K in EA_DB_PASSWORD EA_S3_SECRET_KEY EA_DIGEST_S3_SECRET_KEY; do
      scripts/vault-cli.sh kv get -field="$K" -mount=infra env \
        | jq -Rc --arg k "$K" '{($k): .}' | scripts/vault-cli.sh kv patch -mount=infra ea -
@@ -599,17 +600,26 @@ the stack). Once, in this order (values from stdin, never on a command line):
 
 2. **EA repo**: a PR making its deploy read those three keys from `infra/ea`; merge it
    **before** step 3 (the old token still works until then).
-3. **Write the policy** (after this change is on `main`):
+3. **Write the policy** (after this change is on `main`). A policy change applies to tokens
+   already issued, so this alone cuts the old token off `infra/env`:
 
    ```bash
+   scripts/vault-cli.sh policy read ea-deploy   # compare with the live one first
    make vault-cli args="policy write ea-deploy -" < openbao/policies/ea-deploy.hcl
    ```
 
-4. **Rotate the token**: revoke EA's current token, create a new one
+4. **Rotate the token** (matters if the old one may have leaked): create a new one
    (`make vault-cli args="token create -policy=ea-deploy -period=768h -orphan -display-name=ea-deploy -field=token"`),
-   and update the EA repo's `BAO_TOKEN` secret.
-5. **Check**: the new token gets 403 on `.../v1/infra/data/env` and 200 on
-   `.../v1/infra/data/ea` (same curl as the 403 check under RAG/Portail above).
+   update the EA repo's `BAO_TOKEN` secret, then revoke the old one
+   (`make vault-cli args="token revoke -accessor <accessor>"`).
+5. **Check** (read the new token silently):
+
+   ```bash
+   read -rs T
+   for P in env ea; do curl -sS -o /dev/null -w "$P %{http_code}\n" --cacert certs/infra-ca.crt \
+     -H "X-Vault-Token: $T" https://vault.infra.famillelallier.net/v1/infra/data/$P; done
+   unset T   # expect: env 403, ea 200
+   ```
 
 ### Keycloak admin bootstrap
 
