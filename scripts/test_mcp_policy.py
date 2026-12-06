@@ -196,7 +196,7 @@ def test_the_rag_server_is_admin_only_with_the_agreed_tools():
 def test_the_rag_server_is_registered_in_litellm():
     # The RAG stack runs in the MacBook's Colima VM (RAG repo, contract): reached by LAN IP, not infra-net.
     s = _y("litellm", "config.yaml")["mcp_servers"]["rag"]
-    assert s["url"] == "http://192.168.2.40:8000/mcp" and s["transport"] == "http"
+    assert s["url"] == "http://192.168.1.130:8000/mcp" and s["transport"] == "http"
     assert s["auth_type"] == "bearer_token" and s["auth_value"] == "os.environ/RAG_MCP_TOKEN"
     assert s["allowed_tools"] == RAG_TOOLS
 

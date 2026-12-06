@@ -191,7 +191,7 @@ mod tests {
         let e = ssh_config_entry(&cfg, "jarvis");
         let lines: Vec<&str> = e.lines().map(str::trim).collect();
         assert_eq!(lines[0], "Host dev-jarvis");
-        for want in ["HostName dev-jarvis", "User dev", "Port 2222", "ProxyJump jump@192.168.2.10:2222", "ForwardAgent no"] {
+        for want in ["HostName dev-jarvis", "User dev", "Port 2222", "ProxyJump jump@192.168.1.252:2222", "ForwardAgent no"] {
             assert!(lines.contains(&want), "missing {want:?} in\n{e}");
         }
     }

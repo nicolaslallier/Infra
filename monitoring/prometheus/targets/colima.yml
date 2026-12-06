@@ -14,12 +14,12 @@
     hostname: colima-studio
     mac: mac-infra
 
-- targets: ["192.168.2.68"]
+- targets: ["192.168.1.63"]
   labels:
     hostname: colima-mini
     mac: mac-mini
 
-- targets: ["192.168.2.40"]
+- targets: ["192.168.1.130"]
   labels:
     hostname: colima-macbook
     mac: mac-02

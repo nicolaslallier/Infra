@@ -76,8 +76,8 @@ services:
     # container is the container itself. Pin it to the LAN address nginx
     # publishes 443 on. Same for OpenBao's vhost, read at deploy time.
     extra_hosts:
-      - "portainer.infra.famillelallier.net:${PORTAINER_HOST_IP:-192.168.2.10}"
-      - "vault.infra.famillelallier.net:${PORTAINER_HOST_IP:-192.168.2.10}"
+      - "portainer.infra.famillelallier.net:${PORTAINER_HOST_IP:-192.168.1.252}"
+      - "vault.infra.famillelallier.net:${PORTAINER_HOST_IP:-192.168.1.252}"
     # tmpfs, not a named volume: `restart` reuses the container, so only memory
     # is wiped between jobs.
     tmpfs:
@@ -149,8 +149,8 @@ services:
     # reason, and then count it among the runners that can read every PAT
     # (CLAUDE.md). Same host pinning as runner-ea.
     extra_hosts:
-      - "portainer.infra.famillelallier.net:${PORTAINER_HOST_IP:-192.168.2.10}"
-      - "vault.infra.famillelallier.net:${PORTAINER_HOST_IP:-192.168.2.10}"
+      - "portainer.infra.famillelallier.net:${PORTAINER_HOST_IP:-192.168.1.252}"
+      - "vault.infra.famillelallier.net:${PORTAINER_HOST_IP:-192.168.1.252}"
     # The AI repo is public: jobs run as `runner`, and no-new-privileges
     # disables the image's passwordless sudo. tmpfs is wiped on every restart.
     # ponytail: /actions-runner (runner-owned binaries) still survives a
@@ -182,8 +182,8 @@ services:
     # repo's deploy holds PORTAINER_API_KEY and BAO_TOKEN (read infra/rag only,
     # README) and calls Portainer's and OpenBao's APIs by URL.
     extra_hosts:
-      - "portainer.infra.famillelallier.net:${PORTAINER_HOST_IP:-192.168.2.10}"
-      - "vault.infra.famillelallier.net:${PORTAINER_HOST_IP:-192.168.2.10}"
+      - "portainer.infra.famillelallier.net:${PORTAINER_HOST_IP:-192.168.1.252}"
+      - "vault.infra.famillelallier.net:${PORTAINER_HOST_IP:-192.168.1.252}"
     security_opt:
       - no-new-privileges:true
     tmpfs:

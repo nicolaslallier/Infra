@@ -48,7 +48,7 @@ def test_every_proxied_location_is_authenticated():
 
 
 def test_oauth2_stays_on_the_infra_container():
-    assert "192.168.2.68" not in CONF and CONF.count("http://oauth2-proxy-portail:4180;") == 2
+    assert "192.168.1.63" not in CONF and CONF.count("http://oauth2-proxy-portail:4180;") == 2
 
 
 if __name__ == "__main__":

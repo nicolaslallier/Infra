@@ -45,7 +45,7 @@ SECRETS = [
 NOW = datetime(2026, 12, 1, 9, 0, 0, tzinfo=timezone.utc)
 
 ENDPOINTS = [
-    {"Id": 7, "Name": "Mac-mini", "Type": 2, "Status": 1, "URL": "tcp://192.168.2.68:9001"},
+    {"Id": 7, "Name": "Mac-mini", "Type": 2, "Status": 1, "URL": "tcp://192.168.1.63:9001"},
     {"Id": 9, "Name": "Broken", "Type": 2, "Status": 2},
     {"Id": 5, "Name": "k8s", "Type": 5, "Status": 1},
 ]

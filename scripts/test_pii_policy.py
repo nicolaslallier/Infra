@@ -107,7 +107,7 @@ def test_validate_rejects_local_model_not_on_ollama():
     assert has(errors(p=p, c=c), "vertex-thing"), errors(p=p, c=c)  # any non-Ollama provider, not just three
 
 
-EXO = "http://192.168.2.35:52415/v1"
+EXO = "http://192.168.1.142:52415/v1"
 
 
 def _with_openai(name, **params):
@@ -232,7 +232,7 @@ def test_deployments_all_local():
     assert not pp.deployments_all_local("m", [])
     assert not pp.deployments_all_local("m", None)
     assert not pp.deployments_all_local("m", [{"litellm_params": None}])
-    exo = {"litellm_params": {"model": "openai/x", "api_base": "http://192.168.2.35:52415/v1"}}
+    exo = {"litellm_params": {"model": "openai/x", "api_base": "http://192.168.1.142:52415/v1"}}
     assert pp.deployments_all_local("m", [exo])
     assert not pp.deployments_all_local("m", [{"litellm_params": {"model": "openai/x"}}])
 

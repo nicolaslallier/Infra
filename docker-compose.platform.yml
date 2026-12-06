@@ -21,7 +21,7 @@ services:
     pull_policy: never
     restart: unless-stopped
     environment: &ollama-proxy-env
-      OLLAMA_HOST: ${OLLAMA_UPSTREAM_URL:-http://192.168.2.35:11434}
+      OLLAMA_HOST: ${OLLAMA_UPSTREAM_URL:-http://192.168.1.142:11434}
       # Same port as Ollama, so a client switches by changing the host only.
       PORT: "11434"
       # Both "repairs" rewrite responses and are on by default; off, so a
@@ -38,7 +38,7 @@ services:
     <<: *ollama-proxy
     environment:
       <<: *ollama-proxy-env
-      OLLAMA_HOST: http://192.168.2.10:11434
+      OLLAMA_HOST: http://192.168.1.252:11434
 
   # --- Prefect (UI + API via NGINX behind oauth2-proxy-prefect; no host ports) ---
 

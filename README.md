@@ -230,7 +230,7 @@ Moria). The vhost is `nginx/conf.d/portail.conf`, a copy of the AI repo's
 `deploy/nginx/portail.conf`. DNS and certificate ride the
 `*.infra.famillelallier.net` wildcard: nothing to add.
 
-Login reuses the Jarvis oauth2-proxy (`192.168.2.68:4180`, realm `jarvis`):
+Login reuses the Jarvis oauth2-proxy (`192.168.1.63:4180`, realm `jarvis`):
 whoever can log into Jarvis gets the portal, and one login covers both
 (cookie on `.famillelallier.net`). Sign-in round-trips through
 `https://jarvis.famillelallier.net/oauth2/callback`, then back to the portal.
@@ -345,7 +345,7 @@ published port, no Prometheus target. This repo provides its database, a
 read-only S3 identity on the vault, a LiteLLM key limited to local models,
 its vault secret's policy and its runner, and registers its MCP server in
 LiteLLM (step 7). The RAG stack now runs in the MacBook's Colima VM
-(`192.168.2.40`, port 8000 in plain HTTP; see the RAG repo's README), so LiteLLM
+(`192.168.1.130`, port 8000 in plain HTTP; see the RAG repo's README), so LiteLLM
 reaches its MCP server by LAN IP, not over `infra-net`.
 
 | Item | Value | Provided by |
@@ -358,8 +358,8 @@ reaches its MCP server by LAN IP, not over `infra-net`.
 | LiteLLM | `http://litellm:4000`, key alias `rag`, team `agents` (local models only) | Infra |
 | S3 | `http://s3:8333`, bucket `obsidian`, identity `rag` **`Read,List`**, `RAG_S3_SECRET_KEY`; `RAG_COFFRE_PREFIXE` = `ORGANIZER_VAULT_PREFIX` | Infra |
 | GitHub | `RAG_GITHUB_JETON`: fine-grained, `Contents: Read` on `nicolaslallier/*` | Nicolas |
-| MCP | LiteLLM `mcp_servers.rag` → `http://192.168.2.40:8000/mcp`, bearer `RAG_MCP_TOKEN` (= `RAG_JETON`, `public-maison` visibility), teams `[admin]`; seven read-only tools `rag_chercher`, `rag_lister`, `rag_repondre`, `rag_chemin`, `rag_expliquer`, `rag_sources`, `rag_fichiers` | Infra (config), RAG (server) |
-| Metrics | postgres-exporter `192.168.2.40:9187` (same image and flags as the Infra's), job `postgres`, `cluster="rag"`, dashboard **PostgreSQL** | RAG (exporter), Infra (scrape) |
+| MCP | LiteLLM `mcp_servers.rag` → `http://192.168.1.130:8000/mcp`, bearer `RAG_MCP_TOKEN` (= `RAG_JETON`, `public-maison` visibility), teams `[admin]`; seven read-only tools `rag_chercher`, `rag_lister`, `rag_repondre`, `rag_chemin`, `rag_expliquer`, `rag_sources`, `rag_fichiers` | Infra (config), RAG (server) |
+| Metrics | postgres-exporter `192.168.1.130:9187` (same image and flags as the Infra's), job `postgres`, `cluster="rag"`, dashboard **PostgreSQL** | RAG (exporter), Infra (scrape) |
 | Runner | `runner-rag`, label `rag`, repo `nicolaslallier/RAG`, `GH_RUNNER_TOKEN_RAG`, no Docker socket | Infra |
 
 The authoritative copy is the RAG repo's
@@ -400,7 +400,7 @@ and rendered. Run `make vault-env` in the checkout the Deploy uses
    up are not touched. `runner-rag` mounts `certs/infra-ca.crt` at
    `/etc/rag/infra-ca.crt`.
 7. MCP, once the RAG is deployed and
-   `curl -s -o /dev/null -w '%{http_code}' -X POST http://192.168.2.40:8000/mcp`
+   `curl -s -o /dev/null -w '%{http_code}' -X POST http://192.168.1.130:8000/mcp`
    answers `401` from the homelab host. **Before merging this repo's RAG MCP
    change** (`make up` fails on the `:?` until the key is rendered):
 
@@ -565,7 +565,7 @@ holds a Portainer key, and what bounds it). Once, in this order:
    (the vhost answers 502 until the container exists) and builds
    `infra-homelab-inventory:1` (its `app-images` step). Then, from the Mac's
    `~/Code/Infra` (on `main`, at `origin/main`, with `.openbao.env`; no `.env`
-   needed: make talks to the laptop over `DOCKER_HOST=ssh://this@192.168.2.10`
+   needed: make talks to the laptop over `DOCKER_HOST=ssh://this@192.168.1.252`
    and writes into the laptop's checkout) -- or the same commands from the
    laptop's WSL checkout:
 
@@ -1194,7 +1194,7 @@ Confirm with Prometheus → Status → Targets, or the dashboard's *Machines*
 tile.
 
 Two things to know about the machine **this stack runs on**: it is scraped at
-its LAN address, `192.168.2.10:9182` (`host.docker.internal` no longer
+its LAN address, `192.168.1.252:9182` (`host.docker.internal` no longer
 resolves from the Prometheus container), and
 its firewall rule has to cover the Docker/WSL virtual adapter, not just the
 LAN one. It is also the one machine node-exporter and cAdvisor already
@@ -1468,7 +1468,7 @@ Then check it is listed at **Settings → Actions → Runners**, and set
 collaborators"** to *Require approval for all outside collaborators*.
 
 If the host checkout is not at `/run/desktop/mnt/host/c/Users/nicol/OpenCode/Infra`
-or the Docker host is not `192.168.2.10`, override them as repository
+or the Docker host is not `192.168.1.252`, override them as repository
 variables `INFRA_CHECKOUT` / `INFRA_HOST` (Settings → Secrets and variables →
 Actions → Variables) rather than editing the workflow.
 
@@ -1556,7 +1556,7 @@ back through `--base-url` → `PORTAINER_BASE_URL` (in `.portainer.env`) →
 self-signed cert). A failed poll keeps the last good reading and bumps
 `portainer_exporter_scrape_errors_total` instead of dropping the target.
 The `127.0.0.1` fallback only works on the machine that hosts Portainer: on a
-Mac, set `PORTAINER_BASE_URL=https://192.168.2.10:9443` (the laptop's
+Mac, set `PORTAINER_BASE_URL=https://192.168.1.252:9443` (the laptop's
 `LAN_IP`) in `.portainer.env`, or pass `--base-url`, or
 `portainer_controlplane_up` stays at 0.
 
@@ -1568,7 +1568,7 @@ Windows Docker host, not the Mac). Add a job to
 ```yaml
    - job_name: portainer
      static_configs:
-       - targets: ["192.168.2.35:9999"]   # the Mac's LAN address
+       - targets: ["192.168.1.142:9999"]   # the Mac's LAN address
 ```
 
 What it exports: `portainer_controlplane_up` (1 when the API answered the last
@@ -1691,7 +1691,7 @@ portainer_url = "https://portainer.infra.famillelallier.net"
 ca_cert = "/Users/me/OpenCode/Infra/certs/infra-ca.crt"   # a copy of the stack's CA
 api_key = "ptr_..."            # Portainer -> My account -> Access tokens
 endpoint_id = 6                # the Mac Studio, where sessions run
-ssh_host = "192.168.2.10"      # LAN_IP (nginx passes :2222 to the Mac Studio)
+ssh_host = "192.168.1.252"      # LAN_IP (nginx passes :2222 to the Mac Studio)
 pubkey_path = "/Users/me/.ssh/id_ed25519.pub"
 # extra_pubkeys = ["ssh-ed25519 AAAA... me@windows-pc"]   # your other machines
 # catalogs = ["anthropics/claude-plugins-official", "me/my-plugins"]

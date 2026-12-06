@@ -18,15 +18,15 @@
 #
 # Use a DHCP reservation rather than a .local name: mDNS does not resolve
 # from inside a Linux container.
-- targets: ["192.168.2.35:9100"]
+- targets: ["192.168.1.142:9100"]
   labels:
     hostname: mac-infra
 
-- targets: ["192.168.2.40:9100"]
+- targets: ["192.168.1.130:9100"]
   labels:
     hostname: mac-02
 
-# Mac mini: 192.168.2.68 is macOS itself (node_exporter answers uname Darwin).
-- targets: ["192.168.2.68:9100"]
+# Mac mini: 192.168.1.63 is macOS itself (node_exporter answers uname Darwin).
+- targets: ["192.168.1.63:9100"]
   labels:
     hostname: mac-mini

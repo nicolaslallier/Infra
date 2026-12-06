@@ -23,7 +23,7 @@ scrape_configs:
         labels: {cluster: infra}
       # The RAG repo's own Postgres, in the MacBook's Colima VM (stack `rag`,
       # deploy/portainer-stack.yml there). A laptop: down whenever it sleeps.
-      - targets: ["192.168.2.40:9187"]
+      - targets: ["192.168.1.130:9187"]
         labels: {cluster: rag}
 
   - job_name: nginx
@@ -85,11 +85,11 @@ scrape_configs:
       # container still relays to mac-infra but is not scraped: that would
       # count container traffic twice. A Mac where the script has not run (or
       # whose app turned "Expose to network" back on) answers 404 here: down.
-      - targets: ["192.168.2.35:11434"]
+      - targets: ["192.168.1.142:11434"]
         labels: {host: mac-infra}   # Mac Studio
-      - targets: ["192.168.2.40:11434"]
+      - targets: ["192.168.1.130:11434"]
         labels: {host: mac-02}      # MacBook
-      - targets: ["192.168.2.68:11434"]
+      - targets: ["192.168.1.63:11434"]
         labels: {host: mac-mini}
       # The Windows laptop the stack runs on: a container proxy, so only
       # traffic sent through ollama-proxy-laptop is counted.

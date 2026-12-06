@@ -117,10 +117,10 @@ pub mod tests {
     use super::*;
 
     pub const MINIMAL: &str = r#"
-portainer_url = "https://192.168.2.10:9443"
+portainer_url = "https://192.168.1.252:9443"
 api_key = "ptr_SECRETAPIKEY"
 endpoint_id = 3
-ssh_host = "192.168.2.10"
+ssh_host = "192.168.1.252"
 pubkey_path = "/home/me/.ssh/id_ed25519.pub"
 "#;
 
@@ -141,7 +141,7 @@ pubkey_path = "/home/me/.ssh/id_ed25519.pub"
     fn debug_hides_secrets() {
         let d = format!("{:?}", Config::parse(MINIMAL).unwrap());
         assert!(!d.contains("SECRETAPIKEY"), "{d}");
-        assert!(d.contains("192.168.2.10"), "{d}");
+        assert!(d.contains("192.168.1.252"), "{d}");
     }
 
     #[test]
