@@ -117,7 +117,7 @@ def test_provider_passthroughs_and_native_gemini_are_403():
 
 def test_allowed_routes_still_reach_litellm():
     for path in ("/v1/chat/completions", "/v1/messages", "/v1/models", "/models", "/v1/embeddings",
-                 "/ui", "/key/generate", "/cache/ping", "/v1/a2a/agent-test/message/send",
+                 "/ui", "/key/generate", "/models/qwen3.8:27b-mlx", "/cache/ping", "/v1/a2a/agent-test/message/send",
                  "/v1/a2a/agent-musique/message/send", "/mcp", "/v1/memory"):
         assert "proxy_pass" in match(path)[2], path
     for path in ("/cache/flushall", "/v1/skills", "/a2a/x", "/v1/a2a/other/message/send"):

@@ -594,7 +594,8 @@ the stack). Once, in this order (values from stdin, never on a command line):
    set -o pipefail
    for K in EA_DB_PASSWORD EA_S3_SECRET_KEY EA_DIGEST_S3_SECRET_KEY; do
      scripts/vault-cli.sh kv get -field="$K" -mount=infra env \
-       | jq -Rc --arg k "$K" '{($k): .}' | scripts/vault-cli.sh kv patch -mount=infra ea -
+       | jq -Rc --arg k "$K" '{($k): .}' | scripts/vault-cli.sh kv patch -mount=infra ea - \
+       || { echo "failed on $K" >&2; break; }
    done
    ```
 
@@ -611,7 +612,10 @@ the stack). Once, in this order (values from stdin, never on a command line):
 4. **Rotate the token** (matters if the old one may have leaked): create a new one
    (`make vault-cli args="token create -policy=ea-deploy -period=768h -orphan -display-name=ea-deploy -field=token"`),
    update the EA repo's `BAO_TOKEN` secret, then revoke the old one
-   (`make vault-cli args="token revoke -accessor <accessor>"`).
+   (`make vault-cli args="token revoke -accessor <accessor>"`). Find its accessor with
+   `make vault-cli args="list auth/token/accessors"`, then
+   `make vault-cli args="token lookup -accessor <a>"` on each until `policies` shows `ea-deploy`
+   (and the display name is the old token's, not the new one).
 5. **Check** (read the new token silently):
 
    ```bash
@@ -1670,6 +1674,13 @@ let inbound TCP 4443 through the deploy host's firewall (the Windows laptop
 running Docker Desktop) for the LAN; `make dev-up` for the new squid rules; then
 rerun `scripts/dev-isolation-check.sh <name>`.
 
+Existing sessions keep the old `ANTHROPIC_BASE_URL` in their Portainer stack env
+(written at `devbox create`; `devbox token` and `resume` do not rewrite it). In the
+same sitting as `make dev-up`, for each session set
+`ANTHROPIC_BASE_URL=https://litellm.infra.famillelallier.net:4443` in its stack env
+and Update the stack (or `devbox delete` then `create`: work and login come back
+from S3). The old squid refuses :4443 and the new one refuses :443, so do both together.
+
 Once, on each Mac/PC: `cargo install --path dev/cli`, then write
 `config.toml` in the OS config dir (`devbox` names the path in its error
 when it is missing; macOS: `~/Library/Application Support/net.famillelallier.devbox/`,
@@ -1688,7 +1699,7 @@ max_active = 2                 # the Mac Studio VM has 8 GiB
 # mem_limit = "1536m"
 # cpus = "2"
 # [llm]                        # Claude Code in new sessions uses the LLM gateway
-# base_url = "https://litellm.infra.famillelallier.net"
+# base_url = "https://litellm.infra.famillelallier.net:4443"
 # api_key = "sk-..."           # a LiteLLM virtual key, never the master key
 # model = "qwen3.8:27b-mlx"    # balanced between the MacBook's and the Mac Studio's Ollama
 # ca_cert = "/Users/me/OpenCode/Infra/certs/infra-ca.crt"

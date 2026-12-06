@@ -76,18 +76,13 @@ anyone who can resolve its hostname. The gate is the standard
   to the two Jarvis hostnames; a relative `rd` (as the Portail sends) is
   always allowed.
 
-## Portail: reuses the Jarvis gate
+## Portail: its own gate
 
-`nginx/conf.d/portail.conf` (the AI repo's portal) auth_requests the same
-`oauth2-proxy` as Jarvis (`192.168.2.68:4180`, realm `jarvis`, client
-`jarvis`). No new client and no redirect URI: oauth2-proxy always sends the
-browser to its one `REDIRECT_URL` (Jarvis's callback), sets the session
-cookie on `.famillelallier.net`, and the Portail's `rd` is a relative path, so it
-needs no `WHITELIST_DOMAINS` entry (the whitelist is the two Jarvis hostnames). The portal reads
-`X-Auth-Request-Email` (`SET_XAUTHREQUEST`), so the user needs a verified
-email. The ceiling: anyone in realm `jarvis` gets the portal too. When that
-stops being true, give it its own client and group in realm `infra` and an
-`oauth2-proxy-portail` on :4183, the `oauth2-proxy-prefect` recipe.
+`nginx/conf.d/portail.conf` (the AI repo's portal) auth_requests
+`oauth2-proxy-portail` on infra-net (realm `infra`), the `oauth2-proxy-prefect`
+recipe, not the Jarvis proxy. The portal reads `X-Auth-Request-Email`
+(`SET_XAUTHREQUEST`), so the user needs a verified email. The Jarvis proxy's
+redirect whitelist is only the two Jarvis hostnames.
 
 ## EA: token verification, no gateway
 

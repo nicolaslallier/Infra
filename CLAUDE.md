@@ -57,7 +57,7 @@ exercising it, per the checks below.
 
 Every image is pinned `tag@sha256` (the index digest). Renovate (`renovate.json`) proposes bumps on
 Saturdays before 6am, never automerges, blocks majors for pgvector/openbao/seaweedfs, and
-ignores the runner image and `infra-ollama-proxy`; merging a Renovate PR redeploys the whole stack.
+ignores the runner image and `infra-ollama-proxy`; merging a Renovate PR redeploys the whole stack. GitHub Actions SHA pins are bumped by hand (Renovate's `enabledManagers` excludes `github-actions`).
 
 Services on one external Docker network (`infra-net`, created by
 `make net` / `make init`, not by Compose itself — `external: true` in
@@ -368,7 +368,8 @@ never orphans another app that's still attached to it):
   `infra` stack and a redeploy must never stop it. `make portainer-up` /
   `-down` / `-restart` / `-logs` drive it.
 - **`nginx`** — `nginx:1.31.5-alpine-otel`. Fronts every backend application service —
-  the only one of those services with a `ports:` entry. Also listens on
+  the only backend-fronting service with a `ports:` entry (80/443, the stream
+  relays, the LAN query relays, `${LAN_IP}:4443`). Also listens on
   internal `:8080/stub_status` for `nginx-exporter` (not published on the
   host). The `-otel` variant is load-bearing: `nginx.conf` loads
   `ngx_otel_module` and starts a trace for every request (span exported to
@@ -1016,7 +1017,13 @@ to them — HTTP(S), Postgres, and AMQP — goes through NGINX:
 - Port 2222 → NGINX's `stream{}` block (`nginx/stream.d/devssh.conf`), to
   the dev gateway on the Mac Studio (`192.168.2.66:2222`), bound to `${LAN_IP}` (never `0.0.0.0`): dev-session SSH
   has to reach other LAN machines (see "Dev sessions").
-**`portainer` is the one deliberate exception.** It publishes 9443 (UI,
+- Port 4443 → NGINX's `http{}` block, a second listener of the `litellm` vhost only
+  (`nginx/conf.d/litellm.conf`), bound to `${LAN_IP}`: the one LiteLLM path dev-session
+  squid allows (never the shared `:443`).
+
+**`portainer` and `s3` are the deliberate exceptions.** `s3` publishes `${LAN_IP}:8333` only
+(S3 for LAN clients such as the Macs and dev sessions; the filer and master stay unpublished).
+`portainer` publishes 9443 (UI,
 TLS), 9000 (UI, plain HTTP) and 8000 (Edge-agent tunnel) itself, from
 `docker-compose.portainer.yml`, bound to `${LAN_IP}` — never `0.0.0.0`,
 since that UI is root on the Docker daemon. Routing them through NGINX

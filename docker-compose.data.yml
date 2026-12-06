@@ -126,7 +126,7 @@ services:
     # Push notifications. Config is inlined (configs: ntfy-server, at the
     # bottom). Auth is deny-all; one user + token per
     # app via `make ntfy-provision`. Apps use http://ntfy; phones and
-    # browsers go through the homelab NGINX (ntfy.conf), which reaches :8090.
+    # browsers go through the homelab NGINX (ntfy.conf), which proxies to ntfy:80.
     # Tag *and* digest (the manifest-list digest the registry returns).
     image: binwiederhier/ntfy:v2.29.0@sha256:4c599cf0818965782f93f652bd843e92714992e84d6b88ad17713dc0951cda1f
     restart: unless-stopped

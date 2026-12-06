@@ -124,6 +124,18 @@ def test_jarvis_redirect_whitelist():
     assert set(v.split(",")) == {"jarvis.famillelallier.net", "jarvis.infra.famillelallier.net"}, v
 
 
+def test_jarvis_alias_only_redirects():
+    conf = open(os.path.join(ROOT, "nginx/conf.d/jarvis.conf")).read()
+    parts = re.split(r"(?m)^server\s*\{", conf)[1:]
+    assert len(parts) == 2, len(parts)
+    alias = [x for x in parts if "server_name jarvis.infra.famillelallier.net;" in x]
+    main = [x for x in parts if "server_name jarvis.famillelallier.net;" in x]
+    assert len(alias) == 1 and len(main) == 1
+    assert "proxy_pass" not in alias[0] and "auth_request" not in alias[0]
+    assert "return 301 https://jarvis.famillelallier.net$request_uri;" in alias[0]
+    assert "jarvis.infra" not in main[0].split("location")[0]
+
+
 def _server_blocks(conf):
     text = _active(conf)
     for m in re.finditer(r"^server\s*\{", text, re.M):
@@ -159,6 +171,8 @@ def test_squid_llm_rule():
         ports = [a for a in r if a in acls]
         assert ports and all(acls[a] == ["4443"] for a in ports), r
         assert "tls_port" not in r, r
+    allowed = [l for l in conf.splitlines() if l.startswith("acl allowed ")]
+    assert allowed and all("litellm.infra.famillelallier.net" not in l for l in allowed), allowed
 
 
 def test_realms_have_brute_force_protection():

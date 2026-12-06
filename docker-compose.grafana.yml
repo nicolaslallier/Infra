@@ -85,9 +85,8 @@ services:
       # Password of the read-only role behind the "LiteLLM DB" datasource
       # (provisioning/datasources); make provision-grafana-litellm creates it.
       GRAFANA_LITELLM_DB_PASSWORD: ${GRAFANA_LITELLM_DB_PASSWORD:?Set GRAFANA_LITELLM_DB_PASSWORD in .env (openssl rand -hex 24)}
-    # The datasources' hosts, on the homelab (nginx/conf.d/monitoring-lan.conf).
-    # nginx (grafana.infra.famillelallier.net, homelab) proxies to :3000.
-    # Plain HTTP on the LAN, like Keycloak; the router forwards nothing here.
+    # The datasources' hosts: LAN_IP, where nginx relays the read APIs
+    # (nginx/conf.d/monitoring-lan.conf).
     # Names resolve to this host so queries go through nginx
     # (conf.d/monitoring-lan.conf), which relays only the read APIs: going
     # straight to prometheus/loki/tempo would reach their admin/push APIs.
