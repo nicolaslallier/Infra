@@ -1141,7 +1141,12 @@ Four things here are load-bearing.
   deleted before any of this: its URL holds the GitHub token. The `compose config` check
   has no socket either (`config -q` only parses). Never add `-v docker.sock`, a
   network or `environment=` to the sandbox: `test_pr_validation.py` fails on
-  each. The other checks run pinned tool images over the PR's *data*, not its
+  each. The container-run checks (`nginx -t`, `promtool`, shellcheck, `compose config`) get the same
+  hardening (`_check_kwargs()`: no network, no capabilities, read-only root, uid 65534, tmpfs for
+  nginx's pid/log/cache paths), and any symlink anywhere in the clone refuses the whole run
+  (`_refuse_symlinks`: the daemon would resolve a committed link against the host when a check
+  bind-mounts a subpath). The clone fetches `refs/pull/<n>/head` and its HEAD must equal the PR's
+  `head_sha`, so a fork's branch name never selects the base repo's branch. The other checks run pinned tool images over the PR's *data*, not its
   scripts. It renders values shaped the way `check-env.sh` demands, which is why
   running the preflight against it is a meaningful check. It refuses to
   overwrite an existing `.env` unless `CI_FAKE_ENV_FORCE=1`.

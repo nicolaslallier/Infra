@@ -60,11 +60,8 @@ def test_pr_scripts_only_run_in_sandbox():
     subprocess.run, pv._docker_run = boom, fake
     try:
         with tempfile.TemporaryDirectory() as ws:
-            # A hostile clone: .env is a symlink out of the workspace.
-            target = os.path.join(ws, "..", "victim")
-            os.symlink(target, os.path.join(ws, ".env"))
+            open(os.path.join(ws, ".env"), "w").close()
             results = pv._run_all(ws)
-            assert not os.path.lexists(target), "wrote through a PR symlink"
             assert os.path.isfile(os.path.join(ws, ".env"))
     finally:
         subprocess.run, pv._docker_run = real_run, real_docker
@@ -80,8 +77,131 @@ def test_pr_scripts_only_run_in_sandbox():
     assert [r["name"] for r in results][:2] == ["prepare workspace", "check-env"]
 
 
+def test_adopt_generated_never_writes_through_a_symlink():
+    # defence in depth: _run_all refuses symlinks first, but the adoption must hold alone
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as t:
+        info = tarfile.TarInfo(".env")
+        info.size = 4
+        t.addfile(info, io.BytesIO(b"A=1\n"))
+    logs = "%s\n%s\n%s\n" % (pv._TAR_BEGIN, base64.b64encode(buf.getvalue()).decode(), pv._TAR_END)
+    with tempfile.TemporaryDirectory() as ws:
+        target = os.path.join(ws, "..", "victim")
+        os.symlink(target, os.path.join(ws, ".env"))
+        pv._adopt_generated(ws, logs)
+        assert not os.path.lexists(target), "wrote through a PR symlink"
+        assert os.path.isfile(os.path.join(ws, ".env")) and not os.path.islink(os.path.join(ws, ".env"))
+
+
+def _patched_run_all(ws):
+    calls = []
+    real = pv._docker_run
+    def fake(**kw):
+        calls.append(kw)
+        if "ci-fake-env" in " ".join(kw["command"]):
+            return 0, "%s\n\n%s\n" % (pv._TAR_BEGIN, pv._TAR_END)
+        return 0, "ok"
+
+    pv._docker_run = fake
+    real_adopt = pv._adopt_generated
+    pv._adopt_generated = lambda ws, logs: ""
+    try:
+        results = pv._run_all(ws)
+    finally:
+        pv._docker_run = real
+        pv._adopt_generated = real_adopt
+    return calls, results
+
+
+def test_symlink_anywhere_refuses_the_run():
+    with tempfile.TemporaryDirectory() as ws:
+        os.makedirs(os.path.join(ws, "nginx", "conf.d"))
+        os.symlink("/etc/passwd", os.path.join(ws, "nginx", "conf.d", "x.conf"))
+        assert pv._refuse_symlinks(ws) == "nginx/conf.d/x.conf"
+        calls, results = _patched_run_all(ws)
+        assert calls == [], "no container may start on a workspace holding a symlink"
+        assert results[0]["name"] == "symlinks" and results[0]["code"] != 0
+        assert "nginx/conf.d/x.conf" in results[0]["output"]
+
+
+def test_symlinked_directory_is_refused():
+    with tempfile.TemporaryDirectory() as ws:
+        os.makedirs(os.path.join(ws, "nginx"))
+        os.symlink("/", os.path.join(ws, "nginx", "snippets"))
+        assert pv._refuse_symlinks(ws) == "nginx/snippets"
+
+
+def test_clean_workspace_has_no_symlink():
+    with tempfile.TemporaryDirectory() as ws:
+        os.makedirs(os.path.join(ws, "nginx"))
+        open(os.path.join(ws, "nginx", "a.conf"), "w").close()
+        assert pv._refuse_symlinks(ws) is None
+
+
+def test_check_containers_are_hardened():
+    kw = pv._check_kwargs()
+    assert kw["network_mode"] == "none" and kw["cap_drop"] == ["ALL"]
+    assert kw["read_only"] is True and kw["user"] == "65534:65534"
+    assert "no-new-privileges" in " ".join(kw["security_opt"])
+    assert kw["mem_limit"] and kw["pids_limit"] and kw["tmpfs"]
+    with tempfile.TemporaryDirectory() as ws:
+        open(os.path.join(ws, ".env"), "w").close()
+        calls, _ = _patched_run_all(ws)
+    checked = [c for c in calls if c["image"] in (pv.IMG_NGINX, pv.IMG_PROMETHEUS)]
+    assert len(checked) == 2
+    for c in checked:
+        assert c["network_mode"] == "none" and c["cap_drop"] == ["ALL"], c
+        assert c["read_only"] is True and c["user"] == "65534:65534", c
+
+
+def _run_clone(fake_out):
+    calls = []
+
+    def fake(**kw):
+        calls.append(kw)
+        return 0, fake_out
+
+    pr = {"repo": "o/r", "number": 7, "head_ref": "main", "head_sha": "abc", "title": "t"}
+    real = (pv._docker_run, pv._token, pv.flow_run)
+    pv._docker_run, pv._token = fake, lambda: "TOKEN"
+    pv.flow_run = type("F", (), {"id": "rid"})()
+    ran = []
+    real_all = pv._run_all
+    pv._run_all = lambda ws: ran.append(ws) or [{"name": "x", "code": 0, "output": ""}]
+    try:
+        outcome = pv.run_checks.fn(pr)
+    finally:
+        pv._docker_run, pv._token, pv.flow_run = real
+        pv._run_all = real_all
+    return calls, outcome, ran
+
+
+def test_clone_uses_pull_ref_and_checks_sha():
+    calls, outcome, ran = _run_clone("some log\nabc\n")
+    text = " ".join(" ".join(c["command"]) for c in calls)
+    assert "refs/pull/7/head" in text and "--branch" not in text, text
+    assert ran and outcome["results"][0]["name"] == "x"
+    calls, outcome, ran = _run_clone("some log\ndeadbeef\n")
+    assert not ran, "checks must not run on a head that is not the PR's"
+    r = outcome["results"][0]
+    assert r["name"] == "clone" and r["code"] != 0
+    assert "TOKEN" not in r["output"]
+
+
 if __name__ == "__main__":
     test_sandbox_spec()
     print("ok test_sandbox_spec")
     test_pr_scripts_only_run_in_sandbox()
     print("ok test_pr_scripts_only_run_in_sandbox")
+    test_adopt_generated_never_writes_through_a_symlink()
+    print("ok test_adopt_generated_never_writes_through_a_symlink")
+    test_symlink_anywhere_refuses_the_run()
+    print("ok test_symlink_anywhere_refuses_the_run")
+    test_symlinked_directory_is_refused()
+    print("ok test_symlinked_directory_is_refused")
+    test_clean_workspace_has_no_symlink()
+    print("ok test_clean_workspace_has_no_symlink")
+    test_check_containers_are_hardened()
+    print("ok test_check_containers_are_hardened")
+    test_clone_uses_pull_ref_and_checks_sha()
+    print("ok test_clone_uses_pull_ref_and_checks_sha")
