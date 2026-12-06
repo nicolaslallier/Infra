@@ -67,33 +67,22 @@ anyone who can resolve its hostname. The gate is the standard
   (internal-only `auth_request` target), `location /oauth2/` (proxies
   sign-in/callback/logout to oauth2-proxy), and gates the existing
   `location /` with `auth_request` + `error_page 401 = /oauth2/sign_in`.
-  This only protects the frontend's static-file location — **it does
-  not cover the Jarvis backend API or its `GET /ws/ingest-status`
-  WebSocket.** Per the Jarvis repo's `frontend/src/useFiles.ts` and
-  `frontend/Dockerfile`, `VITE_API_URL` is a browser-facing build-time
-  value baked into the static bundle and pointed at the backend's own
-  published host port (e.g. `http://localhost:8000`) — the browser calls
-  `fetch()`/`new WebSocket()` against that URL directly, never through
-  this NGINX vhost. So the usual "`auth_request` breaks WebSocket
-  upgrades" failure mode doesn't apply here (there's no `auth_request` on
-  a WS route in this file), but it also means logging into the frontend
-  page does **not** by itself put the backend API/WebSocket behind
-  Keycloak. Verify manually post-deploy: confirm what `VITE_API_URL` the
-  deployed frontend was actually built with, and whether that backend
-  port is reachable unauthenticated from outside the LAN.
+  `location /api/` (the backend API and its `/ws/ingest-status` WebSocket) is
+  gated by the same `auth_request`, but answers a bare 401 (no `error_page`
+  redirect: API and WebSocket clients cannot follow an HTML sign-in page), and
+  sets `X-User`/`X-Email` after the proxy snippet so a client cannot forge
+  them. The session cookie is same-origin, so the browser sends it on API
+  calls and the WebSocket upgrade. `OAUTH2_PROXY_WHITELIST_DOMAINS` is limited
+  to the two Jarvis hostnames; a relative `rd` (as the Portail sends) is
+  always allowed.
 
-## Portail: reuses the Jarvis gate
+## Portail: its own gate
 
-`nginx/conf.d/portail.conf` (the AI repo's portal) auth_requests the same
-`oauth2-proxy` as Jarvis (`192.168.1.63:4180`, realm `jarvis`, client
-`jarvis`). No new client and no redirect URI: oauth2-proxy always sends the
-browser to its one `REDIRECT_URL` (Jarvis's callback), sets the session
-cookie on `.famillelallier.net`, and its `WHITELIST_DOMAINS` lets the `rd`
-go back to `portail.infra.famillelallier.net`. The portal reads
-`X-Auth-Request-Email` (`SET_XAUTHREQUEST`), so the user needs a verified
-email. The ceiling: anyone in realm `jarvis` gets the portal too. When that
-stops being true, give it its own client and group in realm `infra` and an
-`oauth2-proxy-portail` on :4183, the `oauth2-proxy-prefect` recipe.
+`nginx/conf.d/portail.conf` (the AI repo's portal) auth_requests
+`oauth2-proxy-portail` on infra-net (realm `infra`), the `oauth2-proxy-prefect`
+recipe, not the Jarvis proxy. The portal reads `X-Auth-Request-Email`
+(`SET_XAUTHREQUEST`), so the user needs a verified email. The Jarvis proxy's
+redirect whitelist is only the two Jarvis hostnames.
 
 ## EA: token verification, no gateway
 
@@ -175,6 +164,13 @@ where `make keycloak-seed-users` runs) creates it there if missing, refuses a
 composite one, and grants it to that user; idempotent. Without `user=` it
 lists the humans holding `ea-editor`. The import has no human user, so the
 grant itself never comes from this file.
+
+Every realm import file carries brute-force protection (10 failures within
+12 h, temporary lockout from 60 s up to 15 min, never permanent). The import
+does not update live realms: owner step, run `make keycloak-harden` once
+(`scripts/keycloak-harden.sh`, all of `master infra jarvis ea nurse`; `master` has no import file, so only the script hardens it;
+idempotent; a realm absent from the server is skipped with a warning, a failed
+update is named and the exit status is non-zero).
 
 ## Infra: SeaweedFS admin gate, STS and Prefect (realm `infra`)
 

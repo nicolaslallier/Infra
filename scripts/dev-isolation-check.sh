@@ -59,12 +59,19 @@ refused "http://postgres:5432 (infra-net)" http://postgres:5432
 refused "http://nginx (infra-net)" http://nginx
 refused "http://s3:8888 (filer)" http://s3:8888
 refused "http://s3:9333 (master)" http://s3:9333
+refused "CONNECT litellm.infra.famillelallier.net:443 (shared vhost port)" https://litellm.infra.famillelallier.net
 refused "CONNECT s3:8333" -p http://s3:8333
 refused "http://host.docker.internal" http://host.docker.internal
 refused "http://127.0.0.1 (loopback)" http://127.0.0.1/
 refused "http://[::1] (IPv6 loopback)" -g 'http://[::1]/'
 refused "http://[fd00::1] (IPv6 ULA)" -g 'http://[fd00::1]/'
 refused "http://100.64.0.1 (CGNAT)" http://100.64.0.1/
+# The dedicated LiteLLM listener: whatever Host the session sends inside the
+# tunnel, LiteLLM answers (its liveliness probe), never Portainer.
+llm=https://litellm.infra.famillelallier.net:4443
+reached "$llm" tunnel "$llm/health/liveliness"
+body="$(docker exec "$c" curl -sk -m 10 -H 'Host: portainer.infra.famillelallier.net' "$llm/health/liveliness" 2>/dev/null || true)"
+grep -qi 'alive' <<<"$body" && ok "$llm answers LiteLLM whatever the Host" || ko "$llm answers LiteLLM whatever the Host" "${body:0:60}"
 for u in https://github.com http://host.docker.internal http://192.168.65.254 http://172.17.0.1; do
   unreachable "direct $u (no proxy)" --noproxy '*' "$u"
 done

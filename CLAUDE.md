@@ -57,7 +57,7 @@ exercising it, per the checks below.
 
 Every image is pinned `tag@sha256` (the index digest). Renovate (`renovate.json`) proposes bumps on
 Saturdays before 6am, never automerges, blocks majors for pgvector/openbao/seaweedfs, and
-ignores the runner image and `infra-ollama-proxy`; merging a Renovate PR redeploys the whole stack.
+ignores the runner image and `infra-ollama-proxy`; merging a Renovate PR redeploys the whole stack. GitHub Actions SHA pins are bumped by hand (Renovate's `enabledManagers` excludes `github-actions`).
 
 Services on one external Docker network (`infra-net`, created by
 `make net` / `make init`, not by Compose itself — `external: true` in
@@ -82,8 +82,8 @@ never orphans another app that's still attached to it):
   database provisioning" below), not a bundled DB of its own. Metrics
   enabled on the management interface (`:9000/metrics`).
 - **`s3`** — `chrislusf/seaweedfs:4.47`, pinned by tag *and* digest (a
-  store-format change must not ride along with a redeploy). One `weed server -s3` container; publishes no host
-  port. S3 (and STS) on `:8333`, fronted by NGINX at
+  store-format change must not ride along with a redeploy). One `weed server -s3` container; its only host port is
+  `${LAN_IP}:8333` (LAN S3 clients, the dev proxy). S3 (and STS) on `:8333`, also fronted by NGINX at
   `s3.infra.famillelallier.net`; apps on `infra-net` use `http://s3:8333`.
   Auth is on from first boot via the `S3_ADMIN_*` env identity — SeaweedFS
   serves **anonymously** when no identity exists, so never remove it.
@@ -129,9 +129,9 @@ never orphans another app that's still attached to it):
   new token**, older ones stay valid until `ntfy token remove`. The vhost is
   deliberately **not** behind oauth2-proxy: phones and apps use tokens/Basic
   auth, which an SSO redirect would break. It does not include
-  `snippets/proxy.conf`: that snippet appends to a client-sent
-  `X-Forwarded-For`, which ntfy rate-limits on, so the vhost overwrites it
-  with `$remote_addr` and adds a `limit_req`. Long-lived streams, hence
+  `snippets/proxy.conf` (which also overwrites `X-Forwarded-For` with
+  `$remote_addr` now, never appends: NGINX is the LAN edge), because it adds a
+  `limit_req` and its own headers. Long-lived streams, hence
   `proxy_read_timeout 12h` and `proxy_buffering off`. Users, ACLs, tokens and
   the message cache live in the `ntfy-data` volume. `upstream-base-url`
   is `https://ntfy.sh` (iOS push is delayed without it; only a topic hash, never
@@ -216,10 +216,11 @@ never orphans another app that's still attached to it):
   retry in the cloud with the prompt unmasked. It makes provider token counting local
   (`/v1/messages/count_tokens` would otherwise post the whole conversation to
   Anthropic with no hook). Fallbacks saved in the database or on a key are invisible
-  to it: keep none that lead to a cloud alias. Not covered: Gemini-native
-  `/v1beta/...:generateContent` and the provider pass-through prefixes run no hook,
-  so `nginx/conf.d/litellm.conf` 403s them for LAN clients; a container calling
-  `litellm:4000` directly still reaches them. `thinking` blocks cannot be
+  to it: keep none that lead to a cloud alias. Strict slots (scanned, request refused if flagged, never masked) also cover every string and every key of tool, `functions`, `response_format`, Responses `text` and Anthropic `output_format`/`output_config` JSON schemas (no keyword allowlist; only tool-parameter `description`s are masked), `stop` and `stop_sequences`, `metadata.user_id` (the only `metadata` field scanned: LiteLLM injects its own keys there before the hook) and a Responses item's `name`; legacy `functions` descriptions are masked like `tools` and their names must be identifiers. An alias listed in `local_models` is local only if every router deployment behind it is, base included (`deployments_all_local`), the global ones and the key team's own (a team-scoped deployment is indexed apart): any cloud deployment, no router or a failed lookup makes the request a cloud one, and the same test applies to a local request's fallback names. Gemini-native
+  `/v1beta/...:generateContent` (also `/models/<m>:<verb>`) and the provider pass-through prefixes
+  go through the hook in 1.108 and `cloud_pii` refuses them; `nginx/conf.d/litellm.conf` also 403s
+  them, case-insensitively, for LAN clients as defence in depth (a container calling
+  `litellm:4000` directly bypasses nginx, not the gate). `thinking` blocks cannot be
   masked (the signature would break), so they are scanned and the request is
   refused if one carries personal information (message-level `thinking_blocks` too,
   and a malformed block is refused, not skipped); `reasoning_content` is masked; a
@@ -367,7 +368,8 @@ never orphans another app that's still attached to it):
   `infra` stack and a redeploy must never stop it. `make portainer-up` /
   `-down` / `-restart` / `-logs` drive it.
 - **`nginx`** — `nginx:1.31.5-alpine-otel`. Fronts every backend application service —
-  the only one of those services with a `ports:` entry. Also listens on
+  the only backend-fronting service with a `ports:` entry (80/443, the stream
+  relays, the LAN query relays, `${LAN_IP}:4443`). Also listens on
   internal `:8080/stub_status` for `nginx-exporter` (not published on the
   host). The `-otel` variant is load-bearing: `nginx.conf` loads
   `ngx_otel_module` and starts a trace for every request (span exported to
@@ -566,7 +568,14 @@ vhost are deleted, and every vhost, Prometheus job, oauth2-proxy and Keycloak
 URL points at a service name (`postgres:5432`, `keycloak:8080`,
 `oauth2-proxy-infra:4180`...). Host-port collisions were removed: postgres
 (5432) and rabbitmq (5672) no longer publish, nginx owns those; ntfy's 9090
-metrics port no longer publishes (nginx owns `${LAN_IP}:9090`). Keycloak trusts
+metrics port no longer publishes (nginx owns `${LAN_IP}:9090`). Beyond
+nginx and dns, only `s3` (`${LAN_IP}:8333`) and `portainer` publish, always bound to an
+address: pgadmin, grafana, rabbitmq, ntfy and every exporter publish nothing and are
+reached by service name on infra-net. `scripts/test_security_guards.py` (`make test`)
+fails on any service outside an explicit (file, service) allow-list that has `ports:`, and on
+any allowed entry not bound to `127.0.0.1` or a required `${LAN_IP:?`/`${DEV_SSH_IP:?`/dns's
+`${DNS_IP:-${LAN_IP:?` (bare: nginx 80/443/7777 and the remote Colima exporters only).
+Keycloak trusts
 `X-Forwarded-*` from `172.16.0.0/12` (nginx now arrives from the Docker
 network). **This is what runs (checked in production on 2026-11-29): NGINX,
 PostgreSQL, Keycloak, SeaweedFS, OpenBao and Portainer are on the laptop,
@@ -990,8 +999,8 @@ This rule governs *backend application services* — anything NGINX fronts
 (`postgres`, `pgadmin`, `keycloak`, `s3`, `s3-admin`, `rabbitmq`, `openbao`,
 `portainer`, `grafana`, monitoring backends, and future apps) — not top-level infra
 processes that own a protocol NGINX can't meaningfully front. `postgres`,
-`pgadmin`, `keycloak`, `s3`, `s3-admin`, `rabbitmq`, `ntfy`, `grafana`, and the
-rest of LGTM/exporters deliberately have no `ports:` key. All host access
+`pgadmin`, `keycloak`, `s3-admin`, `rabbitmq`, `ntfy`, `grafana`, and the
+rest of LGTM/exporters deliberately have no `ports:` key (`s3` only `${LAN_IP}:8333`). All host access
 to them — HTTP(S), Postgres, and AMQP — goes through NGINX:
 
 - Port 80/443 → NGINX's `http{}` block (`nginx/conf.d/*.conf`), reverse
@@ -1008,7 +1017,13 @@ to them — HTTP(S), Postgres, and AMQP — goes through NGINX:
 - Port 2222 → NGINX's `stream{}` block (`nginx/stream.d/devssh.conf`), to
   the dev gateway on the Mac Studio (`192.168.2.66:2222`), bound to `${LAN_IP}` (never `0.0.0.0`): dev-session SSH
   has to reach other LAN machines (see "Dev sessions").
-**`portainer` is the one deliberate exception.** It publishes 9443 (UI,
+- Port 4443 → NGINX's `http{}` block, a second listener of the `litellm` vhost only
+  (`nginx/conf.d/litellm.conf`), bound to `${LAN_IP}`: the one LiteLLM path dev-session
+  squid allows (never the shared `:443`).
+
+**`portainer` and `s3` are the deliberate exceptions.** `s3` publishes `${LAN_IP}:8333` only
+(S3 for LAN clients such as the Macs and dev sessions; the filer and master stay unpublished).
+`portainer` publishes 9443 (UI,
 TLS), 9000 (UI, plain HTTP) and 8000 (Edge-agent tunnel) itself, from
 `docker-compose.portainer.yml`, bound to `${LAN_IP}` — never `0.0.0.0`,
 since that UI is root on the Docker daemon. Routing them through NGINX
@@ -1020,7 +1035,7 @@ fight over the bind. The `portainer.infra.famillelallier.net` vhost stays
 as a convenience.
 
 **Do not add a `ports:` entry to `postgres`, `pgadmin`, `keycloak`,
-`s3`, `s3-admin`, `oauth2-proxy`, `oauth2-proxy-infra`,
+`s3-admin`, `oauth2-proxy`, `oauth2-proxy-infra`,
 `oauth2-proxy-prefect`, `ollama-proxy*`, `litellm`, `rabbitmq`, `ntfy`, `prefect-*`, `openbao`, `grafana`, other
 monitoring backends, `dev-egress`, `dev-gateway`, or a `dev-*` session.** If a backend service needs to be reachable from the host, add
 an NGINX server block instead (`nginx/conf.d/app.conf.example` is the
@@ -1141,7 +1156,12 @@ Four things here are load-bearing.
   deleted before any of this: its URL holds the GitHub token. The `compose config` check
   has no socket either (`config -q` only parses). Never add `-v docker.sock`, a
   network or `environment=` to the sandbox: `test_pr_validation.py` fails on
-  each. The other checks run pinned tool images over the PR's *data*, not its
+  each. The container-run checks (`nginx -t`, `promtool`, shellcheck, `compose config`) get the same
+  hardening (`_check_kwargs()`: no network, no capabilities, read-only root, uid 65534, tmpfs for
+  nginx's pid/log/cache paths), and any symlink anywhere in the clone refuses the whole run
+  (`_refuse_symlinks`: the daemon would resolve a committed link against the host when a check
+  bind-mounts a subpath). The clone fetches `refs/pull/<n>/head` and its HEAD must equal the PR's
+  `head_sha`, so a fork's branch name never selects the base repo's branch. The other checks run pinned tool images over the PR's *data*, not its
   scripts. It renders values shaped the way `check-env.sh` demands, which is why
   running the preflight against it is a meaningful check. It refuses to
   overwrite an existing `.env` unless `CI_FAKE_ENV_FORCE=1`.
@@ -1379,6 +1399,13 @@ the CLI tests and the image/state checks on the local daemon.
   (`x.github.com`) would pass the list. `scripts/dev-isolation-check.sh <name>`
   asserts all of it against a running session, DNS leak included (it reads
   squid's ipcache through the cache manager, allowed from localhost only).
+  The LLM gateway is reached on its **own listener, `:4443`** (`listen 4443 ssl`
+  in `conf.d/litellm.conf`, the only server on that port; published on
+  `${LAN_IP}:4443`), and squid allows `CONNECT litellm...:4443` only: it checks
+  the CONNECT name, not the Host/SNI inside the tunnel, so on the shared `:443`
+  a session could reach every vhost. `:443` for that name falls to
+  `deny !allowed`. A session's `llm.base_url` is
+  `https://litellm.infra.famillelallier.net:4443`.
 - **Sessions share `dev-net`**, so one session can reach ports another
   listens on (a dev server, a debugger). Not an anti-goal; per-session
   networks would need the CLI to attach the proxy and gateway to each.
@@ -1790,8 +1817,8 @@ a scoped periodic token (policy `backup`: raft snapshot read plus
 (policy `portail-deploy`: read on `infra/portail` only, never `infra/env`,
 since the AI repo is public; README, Portail). The RAG repo's deploy holds a third
 (policy `rag-deploy`: read on `infra/rag` only, never `infra/env`; README, RAG). The EA repo's
-deploy holds a fourth (policy `ea-deploy`, `openbao/policies/ea-deploy.hcl`: read on `infra/env` and
-`infra/ea`). `infra/homelab-inventory` is read by no token but the root one, by `make inventory-env`
+deploy holds a fourth (policy `ea-deploy`, `openbao/policies/ea-deploy.hcl`: read on `infra/ea` only, never `infra/env`,
+since the EA repo is public; `make test` refuses any policy that covers `infra/data/env`). `infra/homelab-inventory` is read by no token but the root one, by `make inventory-env`
 (see "The homelab inventory").
 No app container reads its secrets
 from the vault yet — they all still get them from `.env` via Compose. Prometheus does scrape it (job `openbao`, unauthenticated because

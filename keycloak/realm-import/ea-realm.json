@@ -2,6 +2,12 @@
   "realm": "ea",
   "enabled": true,
   "sslRequired": "external",
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 10,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 900,
+  "maxDeltaTimeSeconds": 43200,
   "registrationAllowed": false,
   "resetPasswordAllowed": false,
   "roles": {

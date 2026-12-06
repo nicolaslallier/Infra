@@ -50,7 +50,7 @@ jobs:
       # gets deployed is the *host* checkout at INFRA_CHECKOUT, which the
       # script brings to origin/main itself -- see its header for why the
       # two must not be confused.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 1
           # This runner holds the Docker socket; don't leave a credential

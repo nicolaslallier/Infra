@@ -43,7 +43,7 @@ pub struct Config {
 
 #[derive(Deserialize)]
 pub struct Llm {
-    /// e.g. https://litellm.infra.famillelallier.net (squid allows that name).
+    /// e.g. https://litellm.infra.famillelallier.net:4443 (squid allows that name).
     pub base_url: String,
     /// A LiteLLM virtual key -- never the master key.
     pub api_key: String,

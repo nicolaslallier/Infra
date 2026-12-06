@@ -570,9 +570,8 @@ holds a Portainer key, and what bounds it). Once, in this order:
    laptop's WSL checkout:
 
    ```bash
-   # EA's deploy policy, now that the file is on main: compare with the live one, then write it.
-   scripts/vault-cli.sh policy read ea-deploy
-   scripts/vault-cli.sh policy write ea-deploy - < openbao/policies/ea-deploy.hcl
+   # EA's deploy policy: do NOT write it here. The file no longer grants infra/env, so
+   # writing it before EA's deploy reads infra/ea breaks EA deploys: follow "EA deploy token" below.
    make app-images      # no-op if CI already built infra-homelab-inventory:1
    make inventory-env   # .portainer-inventory.env, on the daemon's checkout
    make inventory-up    # starts homelab-inventory; Portainer is not restarted
@@ -582,6 +581,49 @@ holds a Portainer key, and what bounds it). Once, in this order:
    https://inventaire.infra.famillelallier.net/v1/inventory | jq '.environments[] | {name,status,n:(.services|length)}'`,
    and `grep -c PASSWORD` on the same answer prints 0. Without the token: 401;
    a `POST`: 405; any other path: 404.
+
+### EA deploy token: no access to `infra/env`
+
+`ea-deploy` reads `infra/ea` only (the EA repo is public; `infra/env` holds every secret of
+the stack). Once, in this order (values from stdin, never on a command line):
+
+1. **Copy the three keys** from `infra/env` into `infra/ea` (`kv patch` keeps the other keys;
+   `infra/ea` must already exist, `kv patch` fails on a missing secret; `pipefail` stops at the first error):
+
+   ```bash
+   set -o pipefail
+   for K in EA_DB_PASSWORD EA_S3_SECRET_KEY EA_DIGEST_S3_SECRET_KEY; do
+     scripts/vault-cli.sh kv get -field="$K" -mount=infra env \
+       | jq -Rc --arg k "$K" '{($k): .}' | scripts/vault-cli.sh kv patch -mount=infra ea - \
+       || { echo "failed on $K" >&2; break; }
+   done
+   ```
+
+2. **EA repo**: a PR making its deploy read those three keys from `infra/ea`; merge it
+   **before** step 3 (the old token still works until then).
+3. **Write the policy** (after this change is on `main`). A policy change applies to tokens
+   already issued, so this alone cuts the old token off `infra/env`:
+
+   ```bash
+   scripts/vault-cli.sh policy read ea-deploy   # compare with the live one first
+   make vault-cli args="policy write ea-deploy -" < openbao/policies/ea-deploy.hcl
+   ```
+
+4. **Rotate the token** (matters if the old one may have leaked): create a new one
+   (`make vault-cli args="token create -policy=ea-deploy -period=768h -orphan -display-name=ea-deploy -field=token"`),
+   update the EA repo's `BAO_TOKEN` secret, then revoke the old one
+   (`make vault-cli args="token revoke -accessor <accessor>"`). Find its accessor with
+   `make vault-cli args="list auth/token/accessors"`, then
+   `make vault-cli args="token lookup -accessor <a>"` on each until `policies` shows `ea-deploy`
+   (and the display name is the old token's, not the new one).
+5. **Check** (read the new token silently):
+
+   ```bash
+   read -rs T
+   for P in env ea; do curl -sS -o /dev/null -w "$P %{http_code}\n" --cacert certs/infra-ca.crt \
+     -H "X-Vault-Token: $T" https://vault.infra.famillelallier.net/v1/infra/data/$P; done
+   unset T   # expect: env 403, ea 200
+   ```
 
 ### Keycloak admin bootstrap
 
@@ -1625,6 +1667,20 @@ make dev-up                         # stack `dev` (egress proxy + SSH gateway) o
 Nothing else: `devbox create` makes the `devbox` bucket and each session's
 S3 identity itself.
 
+LiteLLM from a session goes through its own nginx listener, `:4443`, not the
+shared `:443` (owner steps after merging this change): set `llm.base_url` to
+`https://litellm.infra.famillelallier.net:4443` in each devbox `config.toml`;
+let inbound TCP 4443 through the deploy host's firewall (the Windows laptop
+running Docker Desktop) for the LAN; `make dev-up` for the new squid rules; then
+rerun `scripts/dev-isolation-check.sh <name>`.
+
+Existing sessions keep the old `ANTHROPIC_BASE_URL` in their Portainer stack env
+(written at `devbox create`; `devbox token` and `resume` do not rewrite it). In the
+same sitting as `make dev-up`, for each session set
+`ANTHROPIC_BASE_URL=https://litellm.infra.famillelallier.net:4443` in its stack env
+and Update the stack (or `devbox delete` then `create`: work and login come back
+from S3). The old squid refuses :4443 and the new one refuses :443, so do both together.
+
 Once, on each Mac/PC: `cargo install --path dev/cli`, then write
 `config.toml` in the OS config dir (`devbox` names the path in its error
 when it is missing; macOS: `~/Library/Application Support/net.famillelallier.devbox/`,
@@ -1643,7 +1699,7 @@ max_active = 2                 # the Mac Studio VM has 8 GiB
 # mem_limit = "1536m"
 # cpus = "2"
 # [llm]                        # Claude Code in new sessions uses the LLM gateway
-# base_url = "https://litellm.infra.famillelallier.net"
+# base_url = "https://litellm.infra.famillelallier.net:4443"
 # api_key = "sk-..."           # a LiteLLM virtual key, never the master key
 # model = "qwen3.8:27b-mlx"    # balanced between the MacBook's and the Mac Studio's Ollama
 # ca_cert = "/Users/me/OpenCode/Infra/certs/infra-ca.crt"

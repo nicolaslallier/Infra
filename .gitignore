@@ -19,3 +19,6 @@ Claude outputs/
 __pycache__/
 # devbox CLI build output
 dev/cli/target/
+# Local tool output (graphify, scratch pf_*.txt dumps).
+graphify-out/
+pf_*.txt
