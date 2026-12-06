@@ -216,10 +216,11 @@ never orphans another app that's still attached to it):
   retry in the cloud with the prompt unmasked. It makes provider token counting local
   (`/v1/messages/count_tokens` would otherwise post the whole conversation to
   Anthropic with no hook). Fallbacks saved in the database or on a key are invisible
-  to it: keep none that lead to a cloud alias. Not covered: Gemini-native
-  `/v1beta/...:generateContent` and the provider pass-through prefixes run no hook,
-  so `nginx/conf.d/litellm.conf` 403s them for LAN clients; a container calling
-  `litellm:4000` directly still reaches them. `thinking` blocks cannot be
+  to it: keep none that lead to a cloud alias. Gemini-native
+  `/v1beta/...:generateContent` (also `/models/<m>:<verb>`) and the provider pass-through prefixes
+  go through the hook in 1.108 and `cloud_pii` refuses them; `nginx/conf.d/litellm.conf` also 403s
+  them, case-insensitively, for LAN clients as defence in depth (a container calling
+  `litellm:4000` directly bypasses nginx, not the gate). `thinking` blocks cannot be
   masked (the signature would break), so they are scanned and the request is
   refused if one carries personal information (message-level `thinking_blocks` too,
   and a malformed block is refused, not skipped); `reasoning_content` is masked; a
