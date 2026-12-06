@@ -566,7 +566,13 @@ vhost are deleted, and every vhost, Prometheus job, oauth2-proxy and Keycloak
 URL points at a service name (`postgres:5432`, `keycloak:8080`,
 `oauth2-proxy-infra:4180`...). Host-port collisions were removed: postgres
 (5432) and rabbitmq (5672) no longer publish, nginx owns those; ntfy's 9090
-metrics port no longer publishes (nginx owns `${LAN_IP}:9090`). Keycloak trusts
+metrics port no longer publishes (nginx owns `${LAN_IP}:9090`). Beyond
+nginx and dns, only `s3` (`${LAN_IP}:8333`) and `portainer` publish, always bound to an
+address: pgadmin, grafana, rabbitmq, ntfy and every exporter publish nothing and are
+reached by service name on infra-net. `scripts/test_security_guards.py` (`make test`)
+fails on any `ports:` entry not bound to `127.0.0.1` or `${LAN_IP}`/`${DNS_IP}`/
+`${DEV_SSH_IP}` (exceptions: nginx 80/443/7777 and the remote Colima exporters).
+Keycloak trusts
 `X-Forwarded-*` from `172.16.0.0/12` (nginx now arrives from the Docker
 network). **This is what runs (checked in production on 2026-11-29): NGINX,
 PostgreSQL, Keycloak, SeaweedFS, OpenBao and Portainer are on the laptop,

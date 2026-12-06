@@ -95,10 +95,8 @@ services:
       - "prometheus:${LAN_IP:?Set LAN_IP in .env}"
       - "loki:${LAN_IP:?Set LAN_IP in .env}"
       - "tempo:${LAN_IP:?Set LAN_IP in .env}"
-    # nginx (grafana.infra.famillelallier.net, homelab) proxies to :3000.
-    # Plain HTTP on the LAN, like Keycloak; the router forwards nothing here.
-    ports:
-      - "3000:3000"
+    # nginx (grafana.infra.famillelallier.net) proxies to grafana:3000 on
+    # infra-net; no host port.
     volumes:
       - grafana-provisioning:/etc/grafana/provisioning:ro
     networks:

@@ -97,6 +97,12 @@ if out="$(python3 scripts/test_portail_vhost.py 2>&1)"; then
 else
 	fail "scripts/test_portail_vhost.py" "$out"
 fi
+echo "== security guards (compose exposure, vhosts, squid, policies, workflows)"
+if out="$(uv run -q --no-project --with pyyaml python scripts/test_security_guards.py 2>&1)"; then
+	pass "scripts/test_security_guards.py"
+else
+	fail "scripts/test_security_guards.py" "$out"
+fi
 echo "== vault indexer (chunking, diff, exclusions, COPY escaping)"
 if out="$(python3 scripts/test_index_vault.py 2>&1)"; then
 	pass "scripts/test_index_vault.py"
