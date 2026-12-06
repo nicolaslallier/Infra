@@ -82,8 +82,8 @@ never orphans another app that's still attached to it):
   database provisioning" below), not a bundled DB of its own. Metrics
   enabled on the management interface (`:9000/metrics`).
 - **`s3`** — `chrislusf/seaweedfs:4.47`, pinned by tag *and* digest (a
-  store-format change must not ride along with a redeploy). One `weed server -s3` container; publishes no host
-  port. S3 (and STS) on `:8333`, fronted by NGINX at
+  store-format change must not ride along with a redeploy). One `weed server -s3` container; its only host port is
+  `${LAN_IP}:8333` (LAN S3 clients, the dev proxy). S3 (and STS) on `:8333`, also fronted by NGINX at
   `s3.infra.famillelallier.net`; apps on `infra-net` use `http://s3:8333`.
   Auth is on from first boot via the `S3_ADMIN_*` env identity — SeaweedFS
   serves **anonymously** when no identity exists, so never remove it.
@@ -570,8 +570,9 @@ metrics port no longer publishes (nginx owns `${LAN_IP}:9090`). Beyond
 nginx and dns, only `s3` (`${LAN_IP}:8333`) and `portainer` publish, always bound to an
 address: pgadmin, grafana, rabbitmq, ntfy and every exporter publish nothing and are
 reached by service name on infra-net. `scripts/test_security_guards.py` (`make test`)
-fails on any `ports:` entry not bound to `127.0.0.1` or `${LAN_IP}`/`${DNS_IP}`/
-`${DEV_SSH_IP}` (exceptions: nginx 80/443/7777 and the remote Colima exporters).
+fails on any service outside an explicit (file, service) allow-list that has `ports:`, and on
+any allowed entry not bound to `127.0.0.1` or a required `${LAN_IP:?`/`${DEV_SSH_IP:?`/dns's
+`${DNS_IP:-${LAN_IP:?` (bare: nginx 80/443/7777 and the remote Colima exporters only).
 Keycloak trusts
 `X-Forwarded-*` from `172.16.0.0/12` (nginx now arrives from the Docker
 network). **This is what runs (checked in production on 2026-11-29): NGINX,
@@ -996,8 +997,8 @@ This rule governs *backend application services* — anything NGINX fronts
 (`postgres`, `pgadmin`, `keycloak`, `s3`, `s3-admin`, `rabbitmq`, `openbao`,
 `portainer`, `grafana`, monitoring backends, and future apps) — not top-level infra
 processes that own a protocol NGINX can't meaningfully front. `postgres`,
-`pgadmin`, `keycloak`, `s3`, `s3-admin`, `rabbitmq`, `ntfy`, `grafana`, and the
-rest of LGTM/exporters deliberately have no `ports:` key. All host access
+`pgadmin`, `keycloak`, `s3-admin`, `rabbitmq`, `ntfy`, `grafana`, and the
+rest of LGTM/exporters deliberately have no `ports:` key (`s3` only `${LAN_IP}:8333`). All host access
 to them — HTTP(S), Postgres, and AMQP — goes through NGINX:
 
 - Port 80/443 → NGINX's `http{}` block (`nginx/conf.d/*.conf`), reverse
@@ -1026,7 +1027,7 @@ fight over the bind. The `portainer.infra.famillelallier.net` vhost stays
 as a convenience.
 
 **Do not add a `ports:` entry to `postgres`, `pgadmin`, `keycloak`,
-`s3`, `s3-admin`, `oauth2-proxy`, `oauth2-proxy-infra`,
+`s3-admin`, `oauth2-proxy`, `oauth2-proxy-infra`,
 `oauth2-proxy-prefect`, `ollama-proxy*`, `litellm`, `rabbitmq`, `ntfy`, `prefect-*`, `openbao`, `grafana`, other
 monitoring backends, `dev-egress`, `dev-gateway`, or a `dev-*` session.** If a backend service needs to be reachable from the host, add
 an NGINX server block instead (`nginx/conf.d/app.conf.example` is the

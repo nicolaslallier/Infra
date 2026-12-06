@@ -13,34 +13,53 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def compose_services():
-    """service name -> (file, definition) over the root docker-compose*.yml."""
+    """(file, service) -> definition over the root docker-compose*.yml."""
     out = {}
     for path in sorted(glob.glob(os.path.join(ROOT, "docker-compose*.yml"))):
         doc = yaml.safe_load(open(path)) or {}
         for name, svc in (doc.get("services") or {}).items():
-            out[name] = (os.path.basename(path), svc or {})
+            out[(os.path.basename(path), name)] = svc or {}
     return out
 
 
-# An entry is safe when bound to a specific address.
-BOUND_PREFIXES = ("127.0.0.1:", "${LAN_IP", "${DNS_IP", "${DEV_SSH_IP")
-# (service, entry) allowed bare. nginx is the edge (Moria's 7777 is public on purpose).
-BARE_ALLOWED = {
-    ("nginx", "80:80"), ("nginx", "443:443"), ("nginx", "7777:7777"),
-    # Remote Colima VMs (Mac Studio/mini/MacBook), scraped over the LAN by the laptop's Prometheus.
-    ("node-exporter", "9110:9100"), ("cadvisor", "9338:8080"),
+# The only (file, service) pairs that may publish a host port at all.
+MAY_PUBLISH = {
+    ("docker-compose.yml", "nginx"): "the edge: every backend is reached through it",
+    ("docker-compose.dns.yml", "dns"): "LAN resolver, owns port 53",
+    ("docker-compose.portainer.yml", "portainer"): "UI/API must not depend on the stack it deploys",
+    ("docker-compose.data.yml", "s3"): "LAN S3 clients and the dev proxy, on ${LAN_IP}:8333",
+    ("docker-compose.dev.yml", "dev-gateway"): "dev-session SSH, runs on the Mac Studio",
+    ("docker-compose.colima.yml", "node-exporter"): "remote Colima VMs, scraped over the LAN",
+    ("docker-compose.colima.yml", "cadvisor"): "remote Colima VMs, scraped over the LAN",
 }
+# Entries that may be bare (no address). nginx: Moria's 7777 is public on purpose.
+BARE_ALLOWED = {
+    ("docker-compose.yml", "nginx"): {"80:80", "443:443", "7777:7777"},
+    ("docker-compose.colima.yml", "node-exporter"): {"9110:9100"},
+    ("docker-compose.colima.yml", "cadvisor"): {"9338:8080"},
+}
+BOUND_PREFIXES = ("127.0.0.1:", "${LAN_IP:?", "${DEV_SSH_IP:?", "${DNS_IP:-${LAN_IP:?")
 
 
 def test_only_edge_services_publish_ports():
     bad = []
-    for name, (fname, svc) in compose_services().items():
-        for entry in svc.get("ports") or []:
-            e = str(entry)
-            if e.startswith(BOUND_PREFIXES) or (name, e.split("/")[0]) in BARE_ALLOWED:
+    for (fname, name), svc in compose_services().items():
+        entries = [str(e) for e in svc.get("ports") or []]
+        if not entries:
+            continue
+        if (fname, name) not in MAY_PUBLISH:
+            bad.append(f"{name} ({fname}): publishes ports but is not on the allow-list: {entries}")
+            continue
+        for e in entries:
+            if "0.0.0.0" in e:
+                bad.append(f"{name} ({fname}): {e} binds 0.0.0.0")
+            elif e.startswith(BOUND_PREFIXES):
                 continue
-            bad.append(f"{name} ({fname}): {e}")
-    assert not bad, "ports published on 0.0.0.0 (bind to 127.0.0.1 or ${LAN_IP}, or go through nginx):\n  " + "\n  ".join(bad)
+            elif e.split("/")[0] in BARE_ALLOWED.get((fname, name), ()):
+                continue
+            else:
+                bad.append(f"{name} ({fname}): {e} is not bound to 127.0.0.1 or a required ${{LAN_IP:?...}}")
+    assert not bad, "host ports outside the single-ingress rule:\n  " + "\n  ".join(bad)
 
 
 def main():
