@@ -32,8 +32,15 @@ kc config credentials --server http://localhost:8080 --realm master \
 
 failed=""
 for r in $REALMS; do
-  if ! kc get "realms/$r" --fields realm >/dev/null 2>&1; then
-    echo "keycloak-harden.sh: skipped $r (absent)" >&2
+  if ! got="$(kc get "realms/$r" --fields realm 2>&1)"; then
+    # Only kcadm's not-found answer means "absent"; anything else (5xx,
+    # connection refused, expired token) must not pass for a hardened realm.
+    if grep -qiE 'Resource not found|404 Not Found' <<<"$got"; then
+      echo "keycloak-harden.sh: skipped $r (absent)" >&2
+    else
+      echo "keycloak-harden.sh: could not read realm $r: $got" >&2
+      failed="$failed $r"
+    fi
     continue
   fi
   if kc update "realms/$r" -s bruteForceProtected=true -s failureFactor=10 \

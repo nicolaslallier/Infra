@@ -173,7 +173,7 @@ grant itself never comes from this file.
 Every realm import file carries brute-force protection (10 failures within
 12 h, temporary lockout from 60 s up to 15 min, never permanent). The import
 does not update live realms: owner step, run `make keycloak-harden` once
-(`scripts/keycloak-harden.sh`, all of `master infra jarvis ea nurse`;
+(`scripts/keycloak-harden.sh`, all of `master infra jarvis ea nurse`; `master` has no import file, so only the script hardens it;
 idempotent; a realm absent from the server is skipped with a warning, a failed
 update is named and the exit status is non-zero).
 

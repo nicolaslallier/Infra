@@ -246,7 +246,8 @@ case "$1 $2" in
   "config credentials") ;;
   "get realms/"*)
     r="${2#realms/}"
-    if grep -qx "$r" "$ST/absent" 2>/dev/null; then echo "Resource not found for url: $r" >&2; exit 1; fi ;;
+    if grep -qx "$r" "$ST/absent" 2>/dev/null; then echo "Resource not found for url: $r" >&2; exit 1; fi
+    if grep -qx "$r" "$ST/down" 2>/dev/null; then echo "Connection refused" >&2; exit 1; fi ;;
   "update realms/"*)
     r="${2#realms/}"
     if grep -qx "$r" "$ST/broken" 2>/dev/null; then echo "boom" >&2; exit 1; fi ;;
@@ -268,9 +269,13 @@ if [ "$code" = 0 ] && grep -qF 'skipped nurse (absent)' <<<"$out" && ! grep -q '
 	pass "keycloak-harden: an absent realm is skipped with a warning"
 else fail "keycloak-harden: an absent realm is skipped" "exit $code: $out"; fi
 echo ea >"$kh/state/broken"; : >"$kh/state/log"; out="$(khr)"; code=$?
-if [ "$code" -ne 0 ] && grep -qF 'ea' <<<"$(grep -i 'failed' <<<"$out")" && grep -q '^update realms/jarvis' "$kh/state/log"; then
+if [ "$code" -ne 0 ] && grep -qF 'update of realm ea failed' <<<"$out" && grep -q '^update realms/jarvis' "$kh/state/log"; then
 	pass "keycloak-harden: a failed update names the realm, exits non-zero, goes on"
 else fail "keycloak-harden: a failed update" "exit $code: $out"; fi
+rm -f "$kh/state/broken"; echo infra >"$kh/state/down"; : >"$kh/state/log"; out="$(khr)"; code=$?
+if [ "$code" -ne 0 ] && grep -qF 'could not read realm infra' <<<"$out" && ! grep -qF 'skipped infra' <<<"$out" && grep -q '^update realms/jarvis' "$kh/state/log"; then
+	pass "keycloak-harden: a get failing for another reason is an error, not a skip"
+else fail "keycloak-harden: a non-not-found get failure" "exit $code: $out"; fi
 rm -rf "${kh:?}"
 
 if [ "${TEST_ONLY:-}" != "unit" ]; then
