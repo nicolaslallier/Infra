@@ -188,6 +188,24 @@ def test_no_app_policy_reads_infra_env():
             assert not hit, f"{os.path.basename(f)}: path {p!r} covers {target}"
 
 
+def test_actions_pinned_by_sha():
+    pat = re.compile(r"^[\w.-]+/[\w.-]+(/[\w./-]+)?@[0-9a-f]{40}\s+#\s*v\d")
+    n = 0
+    for f in sorted(glob.glob(os.path.join(ROOT, ".github", "workflows", "*.y*ml"))):
+        for i, line in enumerate(open(f), 1):
+            m = re.match(r"\s*-?\s*uses:\s*(\S.*)$", line)
+            if m and not m.group(1).startswith("./"):
+                n += 1
+                assert pat.match(m.group(1)), f"{os.path.basename(f)}:{i}: not pinned by SHA with a # vX comment: {m.group(1)}"
+    assert n, "no uses: found"
+
+
+def test_local_artifacts_ignored():
+    lines = {l.strip() for l in open(os.path.join(ROOT, ".gitignore"))}
+    for want in ("graphify-out/", "pf_*.txt"):
+        assert want in lines, f".gitignore lacks {want}"
+
+
 def main():
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     failed = []
