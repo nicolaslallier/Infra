@@ -5,6 +5,7 @@ Each `test_*` function is one guard; main runs every one found in globals().
 """
 import glob
 import os
+import re
 import sys
 
 import yaml
@@ -60,6 +61,22 @@ def test_only_edge_services_publish_ports():
             else:
                 bad.append(f"{name} ({fname}): {e} is not bound to 127.0.0.1 or a required ${{LAN_IP:?...}}")
     assert not bad, "host ports outside the single-ingress rule:\n  " + "\n  ".join(bad)
+
+
+def test_proxy_snippet_overwrites_xff():
+    t = open(os.path.join(ROOT, "nginx/snippets/proxy.conf")).read()
+    assert "proxy_set_header X-Forwarded-For $remote_addr;" in t, "proxy.conf must overwrite X-Forwarded-For with $remote_addr"
+    assert "$proxy_add_x_forwarded_for" not in t, "proxy.conf must not append to a client-sent X-Forwarded-For"
+
+
+def test_tls_ciphers_are_aead_pfs():
+    t = open(os.path.join(ROOT, "nginx/snippets/ssl.conf")).read()
+    m = re.search(r"^\s*ssl_ciphers\s+([^;]+);", t, re.M)
+    assert m, "ssl.conf has no ssl_ciphers"
+    value = m.group(1).strip()
+    assert "HIGH" not in value and "CBC" not in value, f"weak cipher spec: {value}"
+    for suite in value.split(":"):
+        assert "ECDHE" in suite and ("GCM" in suite or "CHACHA20" in suite), f"not AEAD+PFS: {suite}"
 
 
 def main():

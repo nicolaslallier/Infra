@@ -129,9 +129,9 @@ never orphans another app that's still attached to it):
   new token**, older ones stay valid until `ntfy token remove`. The vhost is
   deliberately **not** behind oauth2-proxy: phones and apps use tokens/Basic
   auth, which an SSO redirect would break. It does not include
-  `snippets/proxy.conf`: that snippet appends to a client-sent
-  `X-Forwarded-For`, which ntfy rate-limits on, so the vhost overwrites it
-  with `$remote_addr` and adds a `limit_req`. Long-lived streams, hence
+  `snippets/proxy.conf` (which also overwrites `X-Forwarded-For` with
+  `$remote_addr` now, never appends: NGINX is the LAN edge), because it adds a
+  `limit_req` and its own headers. Long-lived streams, hence
   `proxy_read_timeout 12h` and `proxy_buffering off`. Users, ACLs, tokens and
   the message cache live in the `ntfy-data` volume. `upstream-base-url`
   is `https://ntfy.sh` (iOS push is delayed without it; only a topic hash, never
