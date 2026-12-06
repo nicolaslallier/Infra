@@ -62,9 +62,11 @@ COMMENT_MARKER = "<!-- infra-pr-validation -->"
 # IMG_NGINX and IMG_PROMETHEUS mirror the pins in docker-compose.yml (nginx) and docker-compose.monitoring.yml (prometheus): a check that
 # stops matching the image the stack deploys is worse than none. Bump them
 # together with the compose file -- Renovate does not touch this file. The
-# rest are throwaway tooling containers and follow their tag.
+# rest are throwaway tooling containers and follow their tag, except
+# shellcheck: a new release adds rules (0.12.0's SC2337 failed every PR on
+# untouched scripts), so it is pinned and moved on purpose.
 IMG_GIT = "alpine/git:latest"
-IMG_SHELLCHECK = "koalaman/shellcheck-alpine:stable"
+IMG_SHELLCHECK = "koalaman/shellcheck-alpine:v0.11.0@sha256:9955be09ea7f0dbf7ae942ac1f2094355bb30d96fffba0ec09f5432207544002"
 IMG_DOCKER_CLI = "docker:28-cli"
 IMG_NGINX = "nginx:1.31.5-alpine-otel@sha256:bae73de6d7d335de5fd156db9e53db5cfa3b74164aa350ebb1a36853ae197b5b"
 # Runs the PR's own scripts (see _sandbox_kwargs): bash, openssl and coreutils, and it is
