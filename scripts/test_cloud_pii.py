@@ -80,7 +80,13 @@ class FakeRouter:
 
 def set_router(model_list):
     from litellm.proxy import proxy_server
-    proxy_server.llm_router = None if model_list is None else FakeRouter(model_list)
+    if model_list is None:
+        proxy_server.llm_router = None
+    elif not model_list:
+        proxy_server.llm_router = FakeRouter([])
+    else:  # a real Router, so get_model_list has its real shape (team-scoped deployments included)
+        import litellm
+        proxy_server.llm_router = litellm.Router(model_list=copy.deepcopy(model_list))
 
 
 def _config_model_list():
@@ -691,13 +697,18 @@ def test_responses_item_name_is_scanned_strictly():
 
 def test_a_local_alias_with_a_cloud_deployment_is_masked_like_cloud():
     mixed = [{"model_name": LOCAL, "litellm_params": {"model": "ollama_chat/qwen3.8:27b-mlx"}},
-             {"model_name": LOCAL, "litellm_params": {"model": "anthropic/claude-sonnet-5-5"}}]
+             {"model_name": LOCAL, "litellm_params": {"model": "anthropic/claude-sonnet-5-5", "api_key": "k"}},
+             {"model_name": "nemotron-3-nano:4b", "litellm_params": {"model": "ollama_chat/nemotron-3-nano:4b"}}]
     try:
         set_router(mixed)
         assert text(guard(), LOCAL, "write a@b.co") == "write <EMAIL_ADDRESS>"
         refused(lambda: call(guard(), LOCAL, call_type="moderation"), 400)  # the cloud path's endpoint check
-        refused(lambda: call(guard(), LOCAL, extra={"fallbacks": [{LOCAL: [LOCAL]}]}, call_type="moderation"), 400)
-        set_router(mixed[:1])
+        # a local request whose fallback is the mixed alias: the router would retry in the cloud
+        refused(lambda: call(guard(), "nemotron-3-nano:4b", extra={"fallbacks": [{"nemotron-3-nano:4b": [LOCAL]}]}), 400)
+        set_router(_config_model_list())
+        call(guard(), "nemotron-3-nano:4b", extra={"fallbacks": [{"nemotron-3-nano:4b": [LOCAL]}]})  # all local: allowed
+        set_router(mixed)
+        set_router([mixed[0]])
         assert text(guard(), LOCAL, "write a@b.co") == "write a@b.co"
         set_router(None)  # no router: fail closed
         assert text(guard(), LOCAL, "write a@b.co") == "write <EMAIL_ADDRESS>"
@@ -712,6 +723,44 @@ def test_a_local_alias_with_a_cloud_deployment_is_masked_like_cloud():
         assert text(guard(), LOCAL, "write a@b.co") == "write <EMAIL_ADDRESS>"
     finally:
         set_router(_config_model_list())
+
+
+def test_a_team_scoped_cloud_deployment_named_like_a_local_alias_is_cloud():
+    team_dep = {"model_name": "internal-x", "litellm_params": {"model": "anthropic/claude-x", "api_key": "k"},
+                "model_info": {"team_id": "apps", "team_public_model_name": LOCAL}}
+    try:
+        set_router(_config_model_list() + [team_dep])
+        assert text(guard(), LOCAL, "write a@b.co", team="apps") == "write <EMAIL_ADDRESS>"  # the team is served the cloud one
+        assert text(guard(), LOCAL, "write a@b.co", team="admin") == "write a@b.co"  # another team: global, local
+        refused(lambda: call(guard(), "nemotron-3-nano:4b", team="apps", extra={"fallbacks": [{"nemotron-3-nano:4b": [LOCAL]}]}), 400)
+    finally:
+        set_router(_config_model_list())
+
+
+def test_schema_scan_is_not_a_keyword_allowlist():
+    for schema in ({"type": "string", "pattern": "a@b.co"}, {"$comment": "a@b.co"}, {"x-note": "a@b.co"},
+                   {"format": "a@b.co"}, {"properties": {"a@b.co": {"type": "string"}}},
+                   {"properties": {"p": {"contentMediaType": "a@b.co"}}}):
+        refused(lambda: call(guard(), CLOUD, extra={"response_format": {"type": "json_schema", "json_schema": {
+            "name": "r", "schema": copy.deepcopy(schema)}}}), 400)
+        refused(lambda: call(guard(), CLOUD, extra={"tools": [{"name": "f", "input_schema": copy.deepcopy(schema)}]}), 400)
+
+
+def test_other_endpoints_names_for_the_same_fields_are_scanned():
+    refused(lambda: call(guard(), CLOUD, extra={"stop_sequences": [NAME]}, call_type="anthropic_messages"), 400)
+    refused(lambda: call(guard(), CLOUD, extra={"stop_sequences": [1]}, call_type="anthropic_messages"), 400)
+    refused(lambda: call(guard(), CLOUD, extra={"stop": {"a": "b"}}), 400)
+    call(guard(), CLOUD, extra={"stop_sequences": ["END"]}, call_type="anthropic_messages")
+    fmt = {"format": {"type": "json_schema", "name": "r", "schema": {"type": "object", "properties": {
+        "x": {"type": "string", "description": "a@b.co"}}}}}
+    refused(lambda: call(guard(), CLOUD, extra={"text": copy.deepcopy(fmt)}, call_type="aresponses"), 400)
+    refused(lambda: call(guard(), CLOUD, extra={"output_format": {"type": "json_schema", "schema": {"enum": ["a@b.co"]}}},
+                         call_type="anthropic_messages"), 400)
+
+
+def test_legacy_function_names_are_identifiers():
+    refused(lambda: call(guard(), CLOUD, extra={"functions": [{"name": "Marie Tremblay", "parameters": {}}]}), 400)
+    call(guard(), CLOUD, extra={"functions": [{"name": "get_x", "parameters": {}}]})
 
 
 def test_gate_exists_at_import_without_the_policy_file():

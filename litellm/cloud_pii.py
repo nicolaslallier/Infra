@@ -87,13 +87,6 @@ def _descriptions(node: Any, slots: list) -> None:
             _descriptions(v, slots)
 
 
-SCHEMA_TEXT = ("description", "title", "enum", "const", "default", "examples")  # keywords whose strings reach the model
-SCHEMA_ONE = ("items", "additionalProperties", "not", "if", "then", "else", "contains",
-              "json_schema", "schema")  # a sub-schema (or a list of them, for items)
-SCHEMA_MAP = ("properties", "patternProperties", "$defs", "definitions")  # name -> sub-schema
-SCHEMA_LIST = ("anyOf", "oneOf", "allOf", "prefixItems")
-
-
 def _strict_leaves(node: Any, slots: list) -> None:
     """Every string of a JSON-like tree, scanned and refused if flagged, never masked."""
     for k, v in list(_items(node)):
@@ -104,30 +97,28 @@ def _strict_leaves(node: Any, slots: list) -> None:
 
 
 def _schema_strings(obj: Any, slots: list, skip_description: bool = False) -> None:
-    """The strings of a JSON schema that the provider (and so the model) reads: `description`,
-    `title`, `enum`, `const`, `default`, `examples`, at any depth through properties, items,
-    anyOf/oneOf/allOf, $defs... They are strict slots: scanned, and the request refused if one
-    carries personal information, never masked (altering a schema changes the contract).
-    `skip_description` leaves descriptions to `_descriptions`, which masks them."""
+    """A JSON schema reaches the provider (and the model) whole, and any keyword may carry text
+    (`pattern`, `$comment`, `x-...`, `format`...), so no keyword list is trusted: EVERY string of the
+    tree is a strict slot (scanned, request refused if flagged, never masked: altering a schema
+    changes the contract), and so is every dict key (a property name). `skip_description` leaves
+    `description` strings to `_descriptions`, which masks them (tool parameters)."""
     if isinstance(obj, list):
-        for v in obj:
-            _schema_strings(v, slots, skip_description)
+        for i, v in enumerate(obj):
+            if isinstance(v, str):
+                slots.append((obj, i, True))
+            else:
+                _schema_strings(v, slots, skip_description)
         return
     if not isinstance(obj, dict):
         return
     for k, v in list(obj.items()):
-        if k in SCHEMA_TEXT:
-            if k == "description" and skip_description:
-                continue
-            if isinstance(v, str):
+        if isinstance(k, str):
+            slots.append((obj, k, KEY))
+        if isinstance(v, str):
+            if not (k == "description" and skip_description):
                 slots.append((obj, k, True))
-            else:
-                _strict_leaves(v, slots)
-        elif k in SCHEMA_ONE or k in SCHEMA_LIST:
+        else:
             _schema_strings(v, slots, skip_description)
-        elif k in SCHEMA_MAP and isinstance(v, dict):
-            for sub in v.values():
-                _schema_strings(sub, slots, skip_description)
 
 
 def _tool_schemas(tools: Any, slots: list) -> None:
@@ -254,14 +245,24 @@ def _slots(data: dict) -> list:
             _blocks(prediction["content"], slots)
     _descriptions(data.get("tools"), slots)
     _descriptions(data.get("functions"), slots)  # legacy `functions`: sent to the provider too
+    fns = data.get("functions")
+    if fns is not None and not isinstance(fns, list):
+        raise _refuse("functions must be a list")
+    for f in fns or []:
+        if isinstance(f, dict):
+            _ident(f, "name", TOOL_NAME, "a function name")
     _tool_schemas(data.get("tools"), slots)
-    _tool_schemas(data.get("functions"), slots)
-    _schema_strings(data.get("response_format"), slots)
-    stop = data.get("stop")
-    if isinstance(stop, str):
-        slots.append((data, "stop", True))
-    elif isinstance(stop, list):
-        _strict_leaves(stop, slots)
+    _tool_schemas(fns, slots)
+    for field in ("response_format", "text", "output_format", "output_config"):  # structured-output schemas
+        _schema_strings(data.get(field), slots)
+    for field in ("stop", "stop_sequences"):
+        stop = data.get(field)
+        if isinstance(stop, str):
+            slots.append((data, field, True))
+        elif isinstance(stop, list) and all(isinstance(x, str) for x in stop):
+            _strict_leaves(stop, slots)
+        elif stop is not None:
+            raise _refuse(f"'{field}' must be a string or a list of strings to be scanned")
     # LiteLLM adds its own keys to `metadata` before this hook (user_api_key_*, headers...): only
     # `user_id`, which Anthropic forwards, is the client's to write and ours to scan.
     md = data.get("metadata")
@@ -463,15 +464,20 @@ class CloudPIIGate(CustomLogger):
         return self._mcp_policy
 
     @staticmethod
-    def _all_local(model: str) -> bool:
-        """Every router deployment behind `model` is local (pii_policy.deployments_all_local).
+    def _all_local(model: str, team: str | None = None) -> bool:
+        """Every router deployment behind `model` is local (pii_policy.deployments_all_local), the
+        global ones and those the key's team would be served: a team-scoped deployment (BYOK, added
+        in the UI) is indexed apart and `get_model_list(model_name=...)` alone does not see it.
         Fail closed: no router, no deployment, or a lookup that raises, is not local."""
         try:
             from litellm.proxy import proxy_server
             router = proxy_server.llm_router
             if router is None:
                 return False
-            return deployments_all_local(model, router.get_model_list(model_name=model))
+            found = list(router.get_model_list(model_name=model) or [])
+            if team:
+                found += list(router.get_model_list(model_name=model, team_id=team) or [])
+            return deployments_all_local(model, found)
         except Exception:  # noqa: BLE001
             return False
 
@@ -557,7 +563,7 @@ class CloudPIIGate(CustomLogger):
         # An alias listed local is local only if every deployment behind it is: one that reaches a
         # cloud provider makes the request a cloud request (no router, or a failed lookup: cloud).
         local_alias = isinstance(model, str) and model in self.policy["local_models"]
-        decision = decide(self.policy, None if local_alias and not self._all_local(model) else model, team)
+        decision = decide(self.policy, None if local_alias and not self._all_local(model, team) else model, team)
 
         if not decision.mask:
             check_mcp_tools(data)
@@ -565,7 +571,7 @@ class CloudPIIGate(CustomLogger):
             # would retry there with the prompt we left unmasked. Every name must be local.
             for key in FALLBACK_KEYS:
                 for name in _strings(data.get(key)):
-                    if name not in self.policy["local_models"] or not self._all_local(name):
+                    if name not in self.policy["local_models"] or not self._all_local(name, team):
                         raise _refuse(f"'{name}' is not a local model; it cannot be a fallback of a local request")
             return _team_cache(data, team, user_api_key_dict)  # local: the data never leaves the Macs
 
