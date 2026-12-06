@@ -224,6 +224,19 @@ def test_compose_mounts_the_guardrail_files():
         assert any(v.endswith(f"/litellm/{f}:/app/{f}:ro") for v in vols), (f, vols)
 
 
+def test_deployments_all_local():
+    o = {"litellm_params": {"model": "ollama_chat/x"}}
+    c = {"litellm_params": {"model": "anthropic/claude-sonnet-5-5"}}
+    assert pp.deployments_all_local("m", [o, copy.deepcopy(o)])
+    assert not pp.deployments_all_local("m", [o, c])
+    assert not pp.deployments_all_local("m", [])
+    assert not pp.deployments_all_local("m", None)
+    assert not pp.deployments_all_local("m", [{"litellm_params": None}])
+    exo = {"litellm_params": {"model": "openai/x", "api_base": "http://192.168.2.35:52415/v1"}}
+    assert pp.deployments_all_local("m", [exo])
+    assert not pp.deployments_all_local("m", [{"litellm_params": {"model": "openai/x"}}])
+
+
 if __name__ == "__main__":
     failed = 0
     for name, fn in sorted(globals().items()):

@@ -25,7 +25,7 @@ from litellm.integrations.custom_logger import CustomLogger
 from litellm.proxy.guardrails.guardrail_hooks.presidio import _OPTIONAL_PresidioPIIMasking
 
 import mcp_policy
-from pii_policy import chunk_text, decide, entities_for, load_policy
+from pii_policy import chunk_text, decide, deployments_all_local, entities_for, load_policy
 
 TEXT_TYPES = {"text", "input_text", "output_text"}  # content blocks Presidio can read
 # Endpoints whose request body this module knows how to read and mask. Anything else, toward a
@@ -85,6 +85,60 @@ def _descriptions(node: Any, slots: list) -> None:
             slots.append((node, k))
         else:
             _descriptions(v, slots)
+
+
+SCHEMA_TEXT = ("description", "title", "enum", "const", "default", "examples")  # keywords whose strings reach the model
+SCHEMA_ONE = ("items", "additionalProperties", "not", "if", "then", "else", "contains",
+              "json_schema", "schema")  # a sub-schema (or a list of them, for items)
+SCHEMA_MAP = ("properties", "patternProperties", "$defs", "definitions")  # name -> sub-schema
+SCHEMA_LIST = ("anyOf", "oneOf", "allOf", "prefixItems")
+
+
+def _strict_leaves(node: Any, slots: list) -> None:
+    """Every string of a JSON-like tree, scanned and refused if flagged, never masked."""
+    for k, v in list(_items(node)):
+        if isinstance(v, str):
+            slots.append((node, k, True))
+        else:
+            _strict_leaves(v, slots)
+
+
+def _schema_strings(obj: Any, slots: list, skip_description: bool = False) -> None:
+    """The strings of a JSON schema that the provider (and so the model) reads: `description`,
+    `title`, `enum`, `const`, `default`, `examples`, at any depth through properties, items,
+    anyOf/oneOf/allOf, $defs... They are strict slots: scanned, and the request refused if one
+    carries personal information, never masked (altering a schema changes the contract).
+    `skip_description` leaves descriptions to `_descriptions`, which masks them."""
+    if isinstance(obj, list):
+        for v in obj:
+            _schema_strings(v, slots, skip_description)
+        return
+    if not isinstance(obj, dict):
+        return
+    for k, v in list(obj.items()):
+        if k in SCHEMA_TEXT:
+            if k == "description" and skip_description:
+                continue
+            if isinstance(v, str):
+                slots.append((obj, k, True))
+            else:
+                _strict_leaves(v, slots)
+        elif k in SCHEMA_ONE or k in SCHEMA_LIST:
+            _schema_strings(v, slots, skip_description)
+        elif k in SCHEMA_MAP and isinstance(v, dict):
+            for sub in v.values():
+                _schema_strings(sub, slots, skip_description)
+
+
+def _tool_schemas(tools: Any, slots: list) -> None:
+    """Parameter schemas of tools and legacy functions (OpenAI nested or flat, Anthropic input_schema)."""
+    for t in tools if isinstance(tools, list) else ():
+        if not isinstance(t, dict):
+            continue
+        for holder in (t, t.get("function")):
+            if isinstance(holder, dict):
+                for field in ("parameters", "input_schema"):
+                    _schema_strings(holder.get(field), slots, skip_description=True)
 
 
 def _check_cache_control(node: dict) -> None:
@@ -185,6 +239,7 @@ def _slots(data: dict) -> list:
                 elif isinstance(item, (int, list)):
                     raise _refuse("token arrays cannot be scanned")
                 elif isinstance(item, dict) and "content" in item:
+                    _str(item, "name", slots, strict=True)  # a Responses item's participant name
                     if isinstance(item["content"], str):
                         slots.append((item, "content"))
                     elif isinstance(item["content"], list):
@@ -198,6 +253,20 @@ def _slots(data: dict) -> list:
         elif isinstance(prediction.get("content"), list):
             _blocks(prediction["content"], slots)
     _descriptions(data.get("tools"), slots)
+    _descriptions(data.get("functions"), slots)  # legacy `functions`: sent to the provider too
+    _tool_schemas(data.get("tools"), slots)
+    _tool_schemas(data.get("functions"), slots)
+    _schema_strings(data.get("response_format"), slots)
+    stop = data.get("stop")
+    if isinstance(stop, str):
+        slots.append((data, "stop", True))
+    elif isinstance(stop, list):
+        _strict_leaves(stop, slots)
+    # LiteLLM adds its own keys to `metadata` before this hook (user_api_key_*, headers...): only
+    # `user_id`, which Anthropic forwards, is the client's to write and ours to scan.
+    md = data.get("metadata")
+    if isinstance(md, dict) and isinstance(md.get("user_id"), str):
+        slots.append((md, "user_id", True))
     for m in data.get("messages") or []:
         unknown = set(m) - MESSAGE_KEYS
         if unknown:
@@ -393,6 +462,19 @@ class CloudPIIGate(CustomLogger):
                 self._mcp_path or os.environ.get("MCP_POLICY_PATH", "/app/mcp_policy.yaml"))
         return self._mcp_policy
 
+    @staticmethod
+    def _all_local(model: str) -> bool:
+        """Every router deployment behind `model` is local (pii_policy.deployments_all_local).
+        Fail closed: no router, no deployment, or a lookup that raises, is not local."""
+        try:
+            from litellm.proxy import proxy_server
+            router = proxy_server.llm_router
+            if router is None:
+                return False
+            return deployments_all_local(model, router.get_model_list(model_name=model))
+        except Exception:  # noqa: BLE001
+            return False
+
     def _helper(self, group: str, lang: str) -> _OPTIONAL_PresidioPIIMasking:
         # Presidio's entities, language and thresholds are instance state, so one helper per
         # (group, language) rather than mutating a shared one under concurrent requests.
@@ -472,7 +554,10 @@ class CloudPIIGate(CustomLogger):
         # The team is the authenticated key's team_id, never anything the request body says; a
         # team alias can be duplicated or renamed, the id cannot. No team: the strictest set.
         team = getattr(user_api_key_dict, "team_id", None) or None
-        decision = decide(self.policy, model, team)
+        # An alias listed local is local only if every deployment behind it is: one that reaches a
+        # cloud provider makes the request a cloud request (no router, or a failed lookup: cloud).
+        local_alias = isinstance(model, str) and model in self.policy["local_models"]
+        decision = decide(self.policy, None if local_alias and not self._all_local(model) else model, team)
 
         if not decision.mask:
             check_mcp_tools(data)
@@ -480,7 +565,7 @@ class CloudPIIGate(CustomLogger):
             # would retry there with the prompt we left unmasked. Every name must be local.
             for key in FALLBACK_KEYS:
                 for name in _strings(data.get(key)):
-                    if name not in self.policy["local_models"]:
+                    if name not in self.policy["local_models"] or not self._all_local(name):
                         raise _refuse(f"'{name}' is not a local model; it cannot be a fallback of a local request")
             return _team_cache(data, team, user_api_key_dict)  # local: the data never leaves the Macs
 

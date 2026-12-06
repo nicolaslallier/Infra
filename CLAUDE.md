@@ -216,7 +216,7 @@ never orphans another app that's still attached to it):
   retry in the cloud with the prompt unmasked. It makes provider token counting local
   (`/v1/messages/count_tokens` would otherwise post the whole conversation to
   Anthropic with no hook). Fallbacks saved in the database or on a key are invisible
-  to it: keep none that lead to a cloud alias. Gemini-native
+  to it: keep none that lead to a cloud alias. Strict slots (scanned, request refused if flagged, never masked) also cover the string keywords of tool, `functions` and `response_format` JSON schemas (`enum`, `const`, `default`, `examples`, `title`, plus `description` for `response_format`), `stop`, `metadata.user_id` (LiteLLM's own `metadata` keys are not scanned) and a Responses item's `name`; legacy `functions` descriptions are masked like `tools`. An alias listed in `local_models` is local only if every router deployment behind it is, base included (`deployments_all_local`): any cloud deployment, no router or a failed lookup makes the request a cloud one, and the same test applies to a local request's fallback names. Gemini-native
   `/v1beta/...:generateContent` (also `/models/<m>:<verb>`) and the provider pass-through prefixes
   go through the hook in 1.108 and `cloud_pii` refuses them; `nginx/conf.d/litellm.conf` also 403s
   them, case-insensitively, for LAN clients as defence in depth (a container calling
