@@ -171,6 +171,23 @@ def test_realms_have_brute_force_protection():
         assert 5 <= r.get("failureFactor", 0) <= 10, f
 
 
+def test_no_app_policy_reads_infra_env():
+    import fnmatch
+    files = sorted(glob.glob(os.path.join(ROOT, "openbao/policies/*.hcl")))
+    assert len(files) >= 4, files
+    target = "infra/data/env"
+    for f in files:
+        for m in re.finditer(r'path\s+"([^"]+)"', open(f).read()):
+            p = m.group(1)
+            # OpenBao: a trailing * is a prefix match, + matches one segment; be strict and
+            # treat + as matching anything, so infra/+ is refused too.
+            if p.endswith("*"):
+                hit = target.startswith(p[:-1])
+            else:
+                hit = fnmatch.fnmatchcase(target, p.replace("+", "*"))
+            assert not hit, f"{os.path.basename(f)}: path {p!r} covers {target}"
+
+
 def main():
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     failed = []

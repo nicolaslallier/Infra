@@ -1810,8 +1810,8 @@ a scoped periodic token (policy `backup`: raft snapshot read plus
 (policy `portail-deploy`: read on `infra/portail` only, never `infra/env`,
 since the AI repo is public; README, Portail). The RAG repo's deploy holds a third
 (policy `rag-deploy`: read on `infra/rag` only, never `infra/env`; README, RAG). The EA repo's
-deploy holds a fourth (policy `ea-deploy`, `openbao/policies/ea-deploy.hcl`: read on `infra/env` and
-`infra/ea`). `infra/homelab-inventory` is read by no token but the root one, by `make inventory-env`
+deploy holds a fourth (policy `ea-deploy`, `openbao/policies/ea-deploy.hcl`: read on `infra/ea` only, never `infra/env`,
+since the EA repo is public; `make test` refuses any policy that covers `infra/data/env`). `infra/homelab-inventory` is read by no token but the root one, by `make inventory-env`
 (see "The homelab inventory").
 No app container reads its secrets
 from the vault yet — they all still get them from `.env` via Compose. Prometheus does scrape it (job `openbao`, unauthenticated because

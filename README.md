@@ -583,6 +583,34 @@ holds a Portainer key, and what bounds it). Once, in this order:
    and `grep -c PASSWORD` on the same answer prints 0. Without the token: 401;
    a `POST`: 405; any other path: 404.
 
+### EA deploy token: no access to `infra/env`
+
+`ea-deploy` reads `infra/ea` only (the EA repo is public; `infra/env` holds every secret of
+the stack). Once, in this order (values from stdin, never on a command line):
+
+1. **Copy the three keys** from `infra/env` into `infra/ea` (`kv patch` keeps the other keys):
+
+   ```bash
+   for K in EA_DB_PASSWORD EA_S3_SECRET_KEY EA_DIGEST_S3_SECRET_KEY; do
+     scripts/vault-cli.sh kv get -field="$K" -mount=infra env \
+       | jq -Rc --arg k "$K" '{($k): .}' | scripts/vault-cli.sh kv patch -mount=infra ea -
+   done
+   ```
+
+2. **EA repo**: a PR making its deploy read those three keys from `infra/ea`; merge it
+   **before** step 3 (the old token still works until then).
+3. **Write the policy** (after this change is on `main`):
+
+   ```bash
+   make vault-cli args="policy write ea-deploy -" < openbao/policies/ea-deploy.hcl
+   ```
+
+4. **Rotate the token**: revoke EA's current token, create a new one
+   (`make vault-cli args="token create -policy=ea-deploy -period=768h -orphan -display-name=ea-deploy -field=token"`),
+   and update the EA repo's `BAO_TOKEN` secret.
+5. **Check**: the new token gets 403 on `.../v1/infra/data/env` and 200 on
+   `.../v1/infra/data/ea` (same curl as the 403 check under RAG/Portail above).
+
 ### Keycloak admin bootstrap
 
 `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD` in `.env` only take effect on
