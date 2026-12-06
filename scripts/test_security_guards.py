@@ -66,11 +66,21 @@ def test_only_edge_services_publish_ports():
 def test_proxy_snippet_overwrites_xff():
     t = open(os.path.join(ROOT, "nginx/snippets/proxy.conf")).read()
     assert "proxy_set_header X-Forwarded-For $remote_addr;" in t, "proxy.conf must overwrite X-Forwarded-For with $remote_addr"
-    assert "$proxy_add_x_forwarded_for" not in t, "proxy.conf must not append to a client-sent X-Forwarded-For"
+
+
+def test_no_vhost_appends_client_xff():
+    bad = []
+    files = glob.glob(os.path.join(ROOT, "nginx/conf.d/*.conf")) + glob.glob(os.path.join(ROOT, "nginx/snippets/*"))
+    for path in sorted(files):
+        for n, line in enumerate(open(path), 1):
+            if "$proxy_add_x_forwarded_for" in line and not line.lstrip().startswith("#"):
+                bad.append(f"{os.path.relpath(path, ROOT)}:{n}")
+    assert not bad, "appends the client-sent X-Forwarded-For: " + ", ".join(bad)
 
 
 def test_tls_ciphers_are_aead_pfs():
     t = open(os.path.join(ROOT, "nginx/snippets/ssl.conf")).read()
+    assert re.search(r"^\s*ssl_protocols\s+TLSv1\.2 TLSv1\.3;", t, re.M), "ssl_protocols must be exactly TLSv1.2 TLSv1.3"
     m = re.search(r"^\s*ssl_ciphers\s+([^;]+);", t, re.M)
     assert m, "ssl.conf has no ssl_ciphers"
     value = m.group(1).strip()
