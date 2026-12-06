@@ -188,6 +188,53 @@ def test_clone_uses_pull_ref_and_checks_sha():
     assert "TOKEN" not in r["output"]
 
 
+def test_checks_can_read_a_0600_generated_file():
+    seen = {}
+    real, real_adopt = pv._docker_run, pv._adopt_generated
+
+    def adopt(ws, logs):
+        os.makedirs(os.path.join(ws, "certs"))
+        key = os.path.join(ws, "certs", "infra.key")
+        open(key, "w").close()
+        os.chmod(key, 0o600)
+        os.chmod(os.path.join(ws, "certs"), 0o700)
+        return ""
+
+    def fake(**kw):
+        if kw["image"] == pv.IMG_NGINX:
+            ws = next(iter(kw["volumes"])).rsplit("/nginx/", 1)[0]
+            seen["mode"] = os.stat(os.path.join(ws, "certs", "infra.key")).st_mode & 0o044
+            seen["dir"] = os.stat(os.path.join(ws, "certs")).st_mode & 0o005
+        return 0, "ok"
+
+    pv._docker_run, pv._adopt_generated = fake, adopt
+    try:
+        with tempfile.TemporaryDirectory() as ws:
+            pv._run_all(ws)
+    finally:
+        pv._docker_run, pv._adopt_generated = real, real_adopt
+    assert seen["mode"] == 0o044 and seen["dir"] == 0o005, seen
+
+
+def test_symlink_planted_by_the_sandbox_output_is_refused():
+    real, real_adopt = pv._docker_run, pv._adopt_generated
+    calls = []
+
+    def adopt(ws, logs):
+        os.symlink("/etc/passwd", os.path.join(ws, "evil"))
+        return ""
+
+    pv._docker_run = lambda **kw: calls.append(kw) or (0, "ok")
+    pv._adopt_generated = adopt
+    try:
+        with tempfile.TemporaryDirectory() as ws:
+            results = pv._run_all(ws)
+    finally:
+        pv._docker_run, pv._adopt_generated = real, real_adopt
+    assert [c["image"] for c in calls] == [pv.IMG_SANDBOX], "only the prepare step may run"
+    assert results[0]["name"] == "symlinks" and "evil" in results[0]["output"]
+
+
 if __name__ == "__main__":
     test_sandbox_spec()
     print("ok test_sandbox_spec")
@@ -205,3 +252,7 @@ if __name__ == "__main__":
     print("ok test_check_containers_are_hardened")
     test_clone_uses_pull_ref_and_checks_sha()
     print("ok test_clone_uses_pull_ref_and_checks_sha")
+    test_checks_can_read_a_0600_generated_file()
+    print("ok test_checks_can_read_a_0600_generated_file")
+    test_symlink_planted_by_the_sandbox_output_is_refused()
+    print("ok test_symlink_planted_by_the_sandbox_output_is_refused")

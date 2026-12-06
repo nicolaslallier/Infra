@@ -235,7 +235,12 @@ def _check_kwargs() -> dict[str, Any]:
         "cap_drop": ["ALL"],
         "security_opt": ["no-new-privileges"],
         "read_only": True,
-        "tmpfs": {"/tmp": "size=16m,mode=1777", "/var/cache/nginx": "size=16m,mode=1777", "/var/run": "size=1m,mode=1777", "/var/log/nginx": "size=4m,mode=1777"},
+        "tmpfs": {
+            "/tmp": "size=16m,mode=1777",
+            "/var/cache/nginx": "size=16m,mode=1777",
+            "/var/run": "size=1m,mode=1777",
+            "/var/log/nginx": "size=4m,mode=1777",
+        },
         "user": "65534:65534",
         "mem_limit": "512m",
         "pids_limit": 256,
@@ -255,6 +260,22 @@ def _refuse_symlinks(workspace: str) -> str | None:
             if os.path.islink(path):
                 return os.path.relpath(path, workspace)
     return None
+
+
+def _make_world_readable(workspace: str) -> None:
+    """The checks run as uid 65534 but the flow (root) extracted the generated
+    files, some 0600 (certs/infra.key, seal.key). The workspace holds only
+    throwaway fake secrets, so open it up. Never follows links."""
+    for root, dirs, files in os.walk(workspace, followlinks=False):
+        for name in dirs:
+            path = os.path.join(root, name)
+            if not os.path.islink(path):
+                os.chmod(path, os.stat(path).st_mode | 0o755)
+        for name in files:
+            path = os.path.join(root, name)
+            if not os.path.islink(path):
+                os.chmod(path, os.stat(path).st_mode | 0o444)
+    os.chmod(workspace, os.stat(workspace).st_mode | 0o755)
 
 
 def _checks(workspace: str) -> list[dict[str, Any]]:
@@ -436,6 +457,12 @@ def _run_all(workspace: str) -> list[dict[str, Any]]:
     if code != 0:
         return results
 
+    # The sandbox controls the tar adopted above: look for links again.
+    link = _refuse_symlinks(workspace)
+    if link is not None:
+        return [{"name": "symlinks", "code": 1, "output": f"symlink not allowed in a PR: {link}"}]
+    _make_world_readable(workspace)
+
     for name, fn in (
         ("check-env", _check_env_script),
         ("json/yaml", _check_json_yaml),
@@ -475,7 +502,6 @@ def list_open_prs(repo: str) -> list[dict[str, Any]]:
             "title": pr["title"],
             "head_sha": pr["head"]["sha"],
             "head_ref": pr["head"]["ref"],
-            "clone_url": pr["head"]["repo"]["clone_url"] if pr["head"]["repo"] else None,
         }
         for pr in prs
         if not pr.get("draft")
@@ -513,6 +539,7 @@ def run_checks(pr: dict[str, Any]) -> dict[str, Any]:
             volumes={workspace: {"bind": "/work", "mode": "rw"}},
             user=f"{os.getuid()}:{os.getgid()}",
         )
+        # relies on rev-parse being the last line of output
         if code == 0 and out.strip().splitlines()[-1:] != [pr["head_sha"]]:
             code, out = 1, f"fetched head does not match {pr['head_sha']}:\n{out}"
         if code != 0:
