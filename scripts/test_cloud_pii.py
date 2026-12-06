@@ -777,6 +777,15 @@ def test_tool_definitions_are_checked():
     refused(lambda: call(guard(), CLOUD, extra={"tools": [{**ok_anthropic, "x-note": "a@b.co"}]}), 400)
     refused(lambda: call(guard(), CLOUD, extra={"tools": [{**ok_anthropic, "meta": {"k": ["a@b.co"]}}]}), 400)
     refused(lambda: call(guard(), CLOUD, extra={"tools": [{"type": "function", "function": {**ok_openai["function"], "extra": "a@b.co"}}]}), 400)
+    refused(lambda: call(guard(), CLOUD, extra={"tools": [{**ok_anthropic, "type": "Jean Tremblay"}]}), 400)
+    refused(lambda: call(guard(), CLOUD, extra={"tools": [{"type": "function", "function": {**ok_openai["function"], "type": "a@b.co"}}]}), 400)
+    refused(lambda: call(guard(), CLOUD, extra={"tools": [{**ok_anthropic, "user_location": {"a@b.co": "x"}}]}), 400)
+    refused(lambda: call(guard(), CLOUD, extra={"tools": [{**ok_anthropic, "description": ["a@b.co"]}]}), 400)
+    refused(lambda: call(guard(), CLOUD, extra={"tools": [{**ok_anthropic, "input_schema": "a@b.co"}]}), 400)
+    refused(lambda: call(guard(), CLOUD, extra={"functions": [{"name": "f", "parameters": "a@b.co"}]}), 400)
+    refused(lambda: call(guard(), CLOUD, extra={"tools": [{"type": "function", "function": {"name": "f", "description": {"a": "a@b.co"}}}]}), 400)
+    for ty in ("function", "custom", "web_search_20250305"):
+        call(guard(), CLOUD, extra={"tools": [{**ok_anthropic, "type": ty}]})
     # an MCP tool through LiteLLM's gateway still passes
     call(guard(), CLOUD, extra={"tools": [{"type": "mcp", "server_label": "l", "server_url": "litellm_proxy"}]})
 

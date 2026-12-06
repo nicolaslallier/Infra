@@ -90,6 +90,8 @@ def _descriptions(node: Any, slots: list) -> None:
 def _strict_leaves(node: Any, slots: list) -> None:
     """Every string of a JSON-like tree, scanned and refused if flagged, never masked."""
     for k, v in list(_items(node)):
+        if isinstance(node, dict) and isinstance(k, str):
+            slots.append((node, k, KEY))  # nested keys too
         if isinstance(v, str):
             slots.append((node, k, True))
         else:
@@ -136,7 +138,8 @@ def _schema_strings(obj: Any, slots: list, skip_description: bool = False) -> No
 
 
 TOOL_KNOWN = {"name", "description", "parameters", "input_schema", "type", "function", "cache_control"}
-FUNCTION_KNOWN = {"name", "description", "parameters", "input_schema"}
+TOOL_TYPE = re.compile(r"[a-z0-9_.-]{1,64}")  # function, custom, mcp, web_search_20250305...
+FUNCTION_KNOWN = {"name", "description", "parameters", "input_schema", "type"}
 
 
 def _strict_unknown(node: dict, known: set, slots: list) -> None:
@@ -151,6 +154,16 @@ def _strict_unknown(node: dict, known: set, slots: list) -> None:
             _strict_leaves(v, slots)
 
 
+def _known_types(t: dict, what: str) -> None:
+    """The fields we skip as known are only skipped if they have the shape the scanners expect."""
+    for k in ("description",):
+        if t.get(k) is not None and not isinstance(t[k], str):
+            raise _refuse(f"a {what} {k} that is not a string cannot be scanned")
+    for k in ("parameters", "input_schema", "function"):
+        if t.get(k) is not None and not isinstance(t[k], dict):
+            raise _refuse(f"a {what} {k} that is not an object cannot be scanned")
+
+
 def _tool_defs(tools: Any, slots: list, what: str) -> None:
     """Tool (or legacy function) definitions are sent to the provider: a non-list or non-dict entry is
     refused, a name must be an identifier, and any field we do not know is scanned strictly."""
@@ -162,12 +175,16 @@ def _tool_defs(tools: Any, slots: list, what: str) -> None:
         if not isinstance(t, dict):
             raise _refuse(f"a {what} entry cannot be scanned")
         _ident(t, "name", TOOL_NAME, "a tool name")
+        _ident(t, "type", TOOL_TYPE, "a tool type")
         _check_cache_control(t)
+        _known_types(t, what)
         fn = t.get("function")
         if fn is not None:
             if not isinstance(fn, dict):
                 raise _refuse(f"a {what} entry's function cannot be scanned")
             _ident(fn, "name", TOOL_NAME, "a tool name")
+            _ident(fn, "type", TOOL_TYPE, "a tool type")
+            _known_types(fn, what)
             _strict_unknown(fn, FUNCTION_KNOWN, slots)
         _strict_unknown(t, TOOL_KNOWN, slots)
 
