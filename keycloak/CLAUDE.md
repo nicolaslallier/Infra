@@ -67,20 +67,14 @@ anyone who can resolve its hostname. The gate is the standard
   (internal-only `auth_request` target), `location /oauth2/` (proxies
   sign-in/callback/logout to oauth2-proxy), and gates the existing
   `location /` with `auth_request` + `error_page 401 = /oauth2/sign_in`.
-  This only protects the frontend's static-file location — **it does
-  not cover the Jarvis backend API or its `GET /ws/ingest-status`
-  WebSocket.** Per the Jarvis repo's `frontend/src/useFiles.ts` and
-  `frontend/Dockerfile`, `VITE_API_URL` is a browser-facing build-time
-  value baked into the static bundle and pointed at the backend's own
-  published host port (e.g. `http://localhost:8000`) — the browser calls
-  `fetch()`/`new WebSocket()` against that URL directly, never through
-  this NGINX vhost. So the usual "`auth_request` breaks WebSocket
-  upgrades" failure mode doesn't apply here (there's no `auth_request` on
-  a WS route in this file), but it also means logging into the frontend
-  page does **not** by itself put the backend API/WebSocket behind
-  Keycloak. Verify manually post-deploy: confirm what `VITE_API_URL` the
-  deployed frontend was actually built with, and whether that backend
-  port is reachable unauthenticated from outside the LAN.
+  `location /api/` (the backend API and its `/ws/ingest-status` WebSocket) is
+  gated by the same `auth_request`, but answers a bare 401 (no `error_page`
+  redirect: API and WebSocket clients cannot follow an HTML sign-in page), and
+  sets `X-User`/`X-Email` after the proxy snippet so a client cannot forge
+  them. The session cookie is same-origin, so the browser sends it on API
+  calls and the WebSocket upgrade. `OAUTH2_PROXY_WHITELIST_DOMAINS` is limited
+  to the two Jarvis hostnames; a relative `rd` (as the Portail sends) is
+  always allowed.
 
 ## Portail: reuses the Jarvis gate
 
@@ -88,8 +82,8 @@ anyone who can resolve its hostname. The gate is the standard
 `oauth2-proxy` as Jarvis (`192.168.2.68:4180`, realm `jarvis`, client
 `jarvis`). No new client and no redirect URI: oauth2-proxy always sends the
 browser to its one `REDIRECT_URL` (Jarvis's callback), sets the session
-cookie on `.famillelallier.net`, and its `WHITELIST_DOMAINS` lets the `rd`
-go back to `portail.infra.famillelallier.net`. The portal reads
+cookie on `.famillelallier.net`, and the Portail's `rd` is a relative path, so it
+needs no `WHITELIST_DOMAINS` entry (the whitelist is the two Jarvis hostnames). The portal reads
 `X-Auth-Request-Email` (`SET_XAUTHREQUEST`), so the user needs a verified
 email. The ceiling: anyone in realm `jarvis` gets the portal too. When that
 stops being true, give it its own client and group in realm `infra` and an

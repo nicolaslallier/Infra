@@ -89,6 +89,41 @@ def test_tls_ciphers_are_aead_pfs():
         assert "ECDHE" in suite and ("GCM" in suite or "CHACHA20" in suite), f"not AEAD+PFS: {suite}"
 
 
+def _active(text):
+    return "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
+
+
+def _location_block(conf, header):
+    text = _active(conf)
+    i = text.index(header)
+    j = text.index("{", i)
+    depth = 0
+    for k in range(j, len(text)):
+        depth += {"{": 1, "}": -1}.get(text[k], 0)
+        if depth == 0:
+            return text[j:k + 1]
+    raise AssertionError("unbalanced braces")
+
+
+def test_jarvis_api_is_gated():
+    conf = open(os.path.join(ROOT, "nginx/conf.d/jarvis.conf")).read()
+    b = _location_block(conf, "location /api/")
+    assert re.search(r"^\s*auth_request\s+/oauth2/auth;", b, re.M), "/api/ has no auth_request"
+    assert "error_page 401" not in b, "/api/ must answer 401, not redirect"
+    inc = b.index("snippets/proxy.conf")
+    for h in ("X-User $auth_user", "X-Email $auth_email"):
+        m = re.search(r"proxy_set_header\s+" + re.escape(h) + ";", b)
+        assert m and m.start() > inc, f"{h} missing or before the proxy.conf include"
+    assert "auth_request_set $auth_user" in b and "auth_request_set $auth_email" in b
+
+
+def test_jarvis_redirect_whitelist():
+    env = compose_services()[("docker-compose.auth.yml", "oauth2-proxy")]["environment"]
+    v = env["OAUTH2_PROXY_WHITELIST_DOMAINS"]
+    assert not v.startswith("."), f"wildcard whitelist: {v}"
+    assert set(v.split(",")) == {"jarvis.famillelallier.net", "jarvis.infra.famillelallier.net"}, v
+
+
 def main():
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     failed = []
